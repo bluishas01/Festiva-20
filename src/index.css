@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --festiva-dark: #0F0F12;
+    --festiva-magenta: #D90479;
+    --festiva-magenta-hover: #B80366;
+    --festiva-magenta-soft: #FDF2F8;
+    --festiva-canvas: #F5F5F7;
+    --festiva-surface: #FFFFFF;
+    --festiva-subtle: #EAECEF;
+    --festiva-muted: #6B7280;
+    --festiva-border: #E5E7EB;
+
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+    --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--festiva-canvas);
+    color: var(--festiva-dark);
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    overflow-x: hidden;
+    background-color: var(--festiva-canvas);
+    color: var(--festiva-dark);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+    letter-spacing: -0.025em;
+  }
+
+  button, a, input, select, textarea {
+    transition-timing-function: var(--ease-out-expo);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--festiva-magenta);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.festiva-card {
+  background-color: var(--festiva-surface);
+  border: 1px solid var(--festiva-border);
+  box-shadow: 0 1px 3px rgba(15, 15, 18, 0.04);
+}
+
+.festiva-card-hover {
+  background-color: var(--festiva-surface);
+  border: 1px solid var(--festiva-border);
+  box-shadow: 0 1px 3px rgba(15, 15, 18, 0.04);
+  transition: border-color 180ms var(--ease-out-expo), box-shadow 180ms var(--ease-out-expo), transform 180ms var(--ease-out-expo);
+}
+
+.festiva-card-hover:hover {
+  border-color: #D1D5DB;
+  box-shadow: 0 10px 26px rgba(15, 15, 18, 0.07);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+}

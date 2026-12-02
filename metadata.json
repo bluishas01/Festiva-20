@@ -1,0 +1,6 @@
+{
+  "name": "FESTIVA",
+  "description": "Tú imagina. Nosotros te ayudamos a organizarlo. Todo para tu evento, sin complicarte.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
