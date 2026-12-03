@@ -13,12 +13,12 @@ interface PublicInvitationPageProps {
 
 const THEME_STYLES: Record<DigitalInvitation['inviteTheme'], { bg: string; card: string; accent: string; btn: string; text: string; muted: string }> = {
   editorial: {
-    bg: 'bg-[#F5F5F7]',
-    card: 'bg-white border-[#E5E7EB]',
-    accent: 'text-[#D90479]',
-    btn: 'bg-[#D90479] hover:bg-[#B80366]',
-    text: 'text-[#0F0F12]',
-    muted: 'text-[#6B7280]',
+    bg: 'bg-[#F2F3F6]',
+    card: 'bg-white border-[#D9DADF]',
+    accent: 'text-[#E50078]',
+    btn: 'bg-[#E50078] hover:bg-[#C40066]',
+    text: 'text-[#0B0B0D]',
+    muted: 'text-[#777982]',
   },
   jardin: {
     bg: 'bg-[#F2F6F3]',
@@ -29,12 +29,12 @@ const THEME_STYLES: Record<DigitalInvitation['inviteTheme'], { bg: string; card:
     muted: 'text-[#4E6154]',
   },
   nocturno: {
-    bg: 'bg-[#0F0F12]',
-    card: 'bg-[#18181D] border-[#27272F]',
-    accent: 'text-[#D90479]',
-    btn: 'bg-[#D90479] hover:bg-[#B80366]',
+    bg: 'bg-[#0B0B0D]',
+    card: 'bg-[#141418] border-[#27272F]',
+    accent: 'text-[#E50078]',
+    btn: 'bg-[#E50078] hover:bg-[#C40066]',
     text: 'text-white',
-    muted: 'text-[#A1A1AA]',
+    muted: 'text-[#B8BAC4]',
   },
   clasico: {
     bg: 'bg-[#FAF6F0]',
@@ -114,7 +114,7 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({ invi
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F5F5F7] px-4 py-10">
+      <div className="min-h-screen bg-[#F2F3F6] px-4 py-10">
         <div className="mx-auto max-w-xl">
           <LoadingSkeleton variant="page" label="Abriendo tu invitación..." />
         </div>
@@ -124,16 +124,16 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({ invi
 
   if (notFound || !invitation) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F5F5F7] p-6">
-        <div className="max-w-md rounded-3xl border border-[#E5E7EB] bg-white p-8 text-center shadow-xs">
-          <h1 className="font-display text-2xl font-bold text-[#0F0F12]">Invitación no disponible</h1>
-          <p className="mt-2 text-sm text-[#6B7280]">
+      <div className="flex min-h-screen items-center justify-center bg-[#F2F3F6] p-6">
+        <div className="max-w-md rounded-3xl border border-[#D9DADF] bg-white p-8 text-center shadow-xs">
+          <h1 className="font-display text-2xl font-extrabold text-[#0B0B0D]">Invitación no disponible</h1>
+          <p className="mt-2 text-sm text-[#777982]">
             Este enlace ya no existe o fue retirado por quien organiza el evento.
           </p>
           <button
             type="button"
             onClick={onExitPublicView}
-            className="mt-6 inline-flex min-h-[46px] items-center gap-2 rounded-2xl bg-[#D90479] px-6 py-2.5 text-sm font-semibold text-white hover:bg-[#B80366] transition-colors"
+            className="mt-6 inline-flex min-h-[46px] items-center gap-2 rounded-2xl bg-[#E50078] px-6 py-2.5 text-sm font-bold text-white hover:bg-[#C40066] transition-colors"
           >
             <ArrowLeft className="h-4 w-4" />
             Ir a FESTIVA
@@ -204,9 +204,9 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({ invi
             </div>
           </div>
 
-          <div className="mt-6 flex flex-col items-center justify-center gap-2 rounded-2xl bg-white p-4 text-center border border-[#E5E7EB]">
-            <QRCodeSVG value={shareUrl} size={132} bgColor="#FFFFFF" fgColor="#0F0F12" />
-            <p className="text-[11px] text-[#6B7280]">Escanea para abrir esta invitación</p>
+          <div className="mt-6 flex flex-col items-center justify-center gap-2 rounded-2xl bg-white p-4 text-center border border-[#D9DADF]">
+            <QRCodeSVG value={shareUrl} size={132} bgColor="#FFFFFF" fgColor="#0B0B0D" />
+            <p className="text-[11px] text-[#777982]">Escanea para abrir esta invitación</p>
           </div>
 
           {invitation.rsvpEnabled && (
@@ -237,7 +237,7 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({ invi
                       value={guestName}
                       onChange={(e) => setGuestName(e.target.value)}
                       placeholder="Nombre y apellido"
-                      className="w-full min-h-[44px] rounded-xl border border-[#E5E7EB] bg-white px-3.5 text-sm text-[#0F0F12] focus:border-[#D90479] focus:outline-none"
+                      className="w-full min-h-[44px] rounded-xl border border-[#D9DADF] bg-white px-3.5 text-sm text-[#0B0B0D] focus:border-[#E50078] focus:outline-none"
                     />
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -249,7 +249,7 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({ invi
                         value={phone}
                         onChange={(e) => setPhone(e.target.value)}
                         placeholder="Tu número"
-                        className="w-full min-h-[44px] rounded-xl border border-[#E5E7EB] bg-white px-3.5 text-sm text-[#0F0F12] focus:border-[#D90479] focus:outline-none"
+                        className="w-full min-h-[44px] rounded-xl border border-[#D9DADF] bg-white px-3.5 text-sm text-[#0B0B0D] focus:border-[#E50078] focus:outline-none"
                       />
                     </div>
                     <div>
@@ -257,7 +257,7 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({ invi
                       <select
                         value={attending ? 'yes' : 'no'}
                         onChange={(e) => setAttending(e.target.value === 'yes')}
-                        className="w-full min-h-[44px] rounded-xl border border-[#E5E7EB] bg-white px-3.5 text-sm text-[#0F0F12] focus:border-[#D90479] focus:outline-none"
+                        className="w-full min-h-[44px] rounded-xl border border-[#D9DADF] bg-white px-3.5 text-sm text-[#0B0B0D] focus:border-[#E50078] focus:outline-none"
                       >
                         <option value="yes">¡Sí, ahí nos vemos!</option>
                         <option value="no">No podré ir</option>
@@ -275,7 +275,7 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({ invi
                         max={20}
                         value={companions}
                         onChange={(e) => setCompanions(Number(e.target.value))}
-                        className="w-full min-h-[44px] rounded-xl border border-[#E5E7EB] bg-white px-3.5 text-sm text-[#0F0F12] tabular-nums focus:border-[#D90479] focus:outline-none"
+                        className="w-full min-h-[44px] rounded-xl border border-[#D9DADF] bg-white px-3.5 text-sm text-[#0B0B0D] tabular-nums focus:border-[#E50078] focus:outline-none"
                       />
                     </div>
                   )}
@@ -287,7 +287,7 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({ invi
                       value={message}
                       onChange={(e) => setMessage(e.target.value)}
                       placeholder="Un saludo o si tienes alguna alergia..."
-                      className="w-full rounded-xl border border-[#E5E7EB] bg-white p-3.5 text-sm text-[#0F0F12] focus:border-[#D90479] focus:outline-none"
+                      className="w-full rounded-xl border border-[#D9DADF] bg-white p-3.5 text-sm text-[#0B0B0D] focus:border-[#E50078] focus:outline-none"
                     />
                   </div>
                   <button

@@ -54,6 +54,13 @@ import {
   type Quote,
 } from '../types/festiva';
 import { EmptyState, ErrorBanner } from './UIStates';
+import {
+  FestivaButton,
+  FestivaCard,
+  FestivaSectionHeader,
+  festivaInputClass,
+  festivaTextareaClass,
+} from './FestivaUI';
 
 interface ContractsHubProps {
   contracts: ContractRecord[];
@@ -65,13 +72,13 @@ interface ContractsHubProps {
 }
 
 const STATUS_BADGE_STYLES: Record<ContractStatus, string> = {
-  draft: 'bg-zinc-100 text-zinc-700 border-zinc-200',
+  draft: 'bg-[#E8E9EE] text-[#777982] border-[#D9DADF]',
   pending_provider: 'bg-amber-50 text-amber-800 border-amber-200',
   pending_client: 'bg-amber-50 text-amber-800 border-amber-200',
-  formalized: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-  modified: 'bg-[#FDF2F8] text-[#D90479] border-[#D90479]/30',
-  cancelled: 'bg-red-50 text-red-800 border-red-200',
-  completed: 'bg-[#0F0F12] text-white border-[#0F0F12]',
+  formalized: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  modified: 'bg-[#FDF0F6] text-[#E50078] border-[#E50078]/30',
+  cancelled: 'bg-red-50 text-red-700 border-red-200',
+  completed: 'bg-[#0B0B0D] text-white border-[#0B0B0D]',
   disputed: 'bg-orange-50 text-orange-800 border-orange-300',
 };
 
@@ -545,24 +552,17 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E5E7EB] pb-5">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#D90479]">
-            Contratos digitales FESTIVA
-          </p>
-          <h1 className="mt-1.5 font-display text-2xl sm:text-3xl font-bold text-[#0F0F12]">
-            Acuerdos, firmas y PDF
-          </h1>
-          <p className="mt-1 text-sm text-[#6B7280]">
-            Cada contratación confirmada genera un contrato individual con huella SHA-256, historial de versiones y aceptación electrónica de ambas partes.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 text-xs text-[#6B7280]">
-          <ShieldCheck className="h-4 w-4 text-[#D90479]" />
-          <span>Acceso privado exclusivo para cliente y proveedor</span>
-        </div>
-      </div>
+      <FestivaSectionHeader
+        kicker="Contratos digitales FESTIVA"
+        title="Acuerdos, firmas y PDF"
+        subtitle="Cada contratación confirmada genera un contrato individual con huella SHA-256, historial de versiones y aceptación electrónica de ambas partes."
+        action={
+          <div className="flex items-center gap-2 text-xs text-[#777982]">
+            <ShieldCheck className="h-4 w-4 text-[#E50078]" />
+            <span>Acceso privado exclusivo para cliente y proveedor</span>
+          </div>
+        }
+      />
 
       {errorMsg && (
         <ErrorBanner
@@ -581,39 +581,40 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
 
       {/* Pending generation banner for already-hired quotes */}
       {hiredQuotesWithoutContract.length > 0 && (
-        <div className="festiva-card rounded-2xl border-[#D90479]/30 bg-[#FDF2F8]/50 p-4 space-y-3">
+        <FestivaCard padding="sm" className="border-[#E50078]/30 bg-[#FDF0F6] space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-bold text-[#0F0F12]">
+              <p className="text-xs font-bold text-[#0B0B0D]">
                 Contrataciones confirmadas pendientes de generar contrato ({hiredQuotesWithoutContract.length})
               </p>
-              <p className="text-xs text-[#6B7280]">
+              <p className="text-xs text-[#777982]">
                 Genera su contrato digital individual v1 sin modificar los datos de la contratación original.
               </p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
             {hiredQuotesWithoutContract.map((q) => (
-              <button
+              <FestivaButton
                 key={q.id}
                 type="button"
+                variant="primary"
+                size="sm"
                 disabled={generatingMissingId === q.id}
                 onClick={() => handleGenerateFromExistingQuote(q)}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-[#D90479] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#B80366] disabled:opacity-60 transition-colors"
               >
                 <FileText className="h-3.5 w-3.5" />
                 {generatingMissingId === q.id
                   ? 'Generando...'
                   : `Generar contrato · ${q.providerName} (${q.eventName})`}
-              </button>
+              </FestivaButton>
             ))}
           </div>
-        </div>
+        </FestivaCard>
       )}
 
       {/* Filter & Search Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-        <div className="flex items-center gap-1 rounded-2xl bg-[#EAECEF] p-1 w-fit overflow-x-auto max-w-full">
+        <div className="flex items-center gap-1 rounded-2xl bg-[#E8E9EE] p-1 w-fit overflow-x-auto max-w-full">
           {[
             { id: 'all', label: `Todos (${sortedContracts.length})` },
             { id: 'pending', label: 'Por firmar' },
@@ -625,7 +626,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
               type="button"
               onClick={() => setStatusFilter(t.id as typeof statusFilter)}
               className={`min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                statusFilter === t.id ? 'bg-[#0F0F12] text-white' : 'text-[#6B7280] hover:text-[#0F0F12]'
+                statusFilter === t.id ? 'bg-[#0B0B0D] text-white' : 'text-[#777982] hover:text-[#0B0B0D]'
               }`}
             >
               {t.label}
@@ -638,7 +639,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
           placeholder="Buscar por folio FST-, evento o proveedor..."
-          className="w-full md:w-72 min-h-[42px] rounded-xl border border-[#E5E7EB] bg-white px-3.5 text-xs text-[#0F0F12] focus:border-[#D90479] focus:outline-none"
+          className={`${festivaInputClass} md:w-72 text-xs`}
         />
       </div>
 
@@ -655,9 +656,9 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
           {/* Left Column: Contract List */}
           <div className="lg:col-span-4 space-y-3">
             {filteredContracts.length === 0 ? (
-              <div className="festiva-card rounded-2xl p-6 text-center text-xs text-[#6B7280]">
+              <FestivaCard className="text-center text-xs text-[#777982]">
                 No hay contratos que coincidan con este filtro.
-              </div>
+              </FestivaCard>
             ) : (
               filteredContracts.map((c) => {
                 const isSelected = selectedContract?.id === c.id;
@@ -669,12 +670,12 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                     onClick={() => setSelectedContractId(c.id)}
                     className={`w-full text-left rounded-2xl border p-4 transition-all space-y-2 ${
                       isSelected
-                        ? 'border-[#D90479] bg-white ring-2 ring-[#FDF2F8] shadow-sm'
-                        : 'border-[#E5E7EB] bg-white hover:border-[#0F0F12]/40'
+                        ? 'border-[#E50078] bg-white ring-2 ring-[#FDF0F6] shadow-sm'
+                        : 'border-[#D9DADF] bg-white hover:border-[#0B0B0D]/40'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-bold text-[#0F0F12]">{c.folio}</span>
+                      <span className="font-mono text-xs font-bold text-[#0B0B0D]">{c.folio}</span>
                       <span
                         className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
                           STATUS_BADGE_STYLES[c.status]
@@ -684,16 +685,16 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                       </span>
                     </div>
                     <div>
-                      <h3 className="text-sm font-bold text-[#0F0F12] truncate">{c.providerBusinessName}</h3>
-                      <p className="text-xs text-[#6B7280] truncate">
+                      <h3 className="text-sm font-bold text-[#0B0B0D] truncate">{c.providerBusinessName}</h3>
+                      <p className="text-xs text-[#777982] truncate">
                         {c.eventName} · {formatDateEs(c.eventDate)}
                       </p>
                     </div>
-                    <div className="flex items-center justify-between pt-2 border-t border-[#E5E7EB] text-xs">
-                      <span className="text-[#6B7280]">
+                    <div className="flex items-center justify-between pt-2 border-t border-[#D9DADF] text-xs">
+                      <span className="text-[#777982]">
                         v{c.currentVersion} · {roleLabel}
                       </span>
-                      <span className="font-mono font-bold text-[#D90479] tabular-nums">
+                      <span className="font-mono font-bold text-[#E50078] tabular-nums">
                         {formatMoneyMXN(c.totalAmount)}
                       </span>
                     </div>
@@ -707,15 +708,15 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
           {selectedContract && (
             <div className="lg:col-span-8 space-y-5">
               {/* Contract Summary Header Card */}
-              <div className="festiva-card rounded-3xl p-5 sm:p-6 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E5E7EB] pb-4">
+              <FestivaCard padding="lg" className="space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#D9DADF] pb-4">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-[#D90479]">
+                      <span className="font-mono text-xs font-bold text-[#E50078]">
                         {selectedContract.folio}
                       </span>
-                      <span className="text-xs text-[#6B7280]">·</span>
-                      <span className="font-mono text-xs font-semibold text-[#0F0F12]">
+                      <span className="text-xs text-[#777982]">·</span>
+                      <span className="font-mono text-xs font-semibold text-[#0B0B0D]">
                         Versión v{viewingVersionNum ?? selectedContract.currentVersion}
                       </span>
                       <span
@@ -726,43 +727,46 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                         {CONTRACT_STATUS_LABELS[selectedContract.status]}
                       </span>
                     </div>
-                    <h2 className="mt-1.5 font-display text-xl sm:text-2xl font-bold text-[#0F0F12]">
+                    <h2 className="mt-1.5 font-display text-xl sm:text-2xl font-extrabold text-[#0B0B0D]">
                       {selectedContract.providerBusinessName} — {selectedContract.eventName}
                     </h2>
-                    <p className="mt-1 text-xs text-[#6B7280]">
-                      Cliente: <strong className="text-[#0F0F12]">{selectedContract.clientName}</strong> · Contratación:{' '}
+                    <p className="mt-1 text-xs text-[#777982]">
+                      Cliente: <strong className="text-[#0B0B0D]">{selectedContract.clientName}</strong> · Contratación:{' '}
                       <span className="font-mono">{selectedContract.quoteId}</span>
                     </p>
                   </div>
 
                   {/* Primary Document Actions */}
                   <div className="flex flex-wrap items-center gap-2">
-                    <button
+                    <FestivaButton
                       type="button"
+                      variant="dark"
+                      size="sm"
                       onClick={handleDownloadPdf}
                       disabled={downloadingPdf}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#0F0F12] px-4 py-2 text-xs font-semibold text-white hover:bg-[#27272F] disabled:opacity-60 transition-colors"
                     >
                       <Download className="h-3.5 w-3.5" />
                       {downloadingPdf ? 'Generando PDF...' : 'Descargar PDF'}
-                    </button>
-                    <button
+                    </FestivaButton>
+                    <FestivaButton
                       type="button"
+                      variant="ghost"
+                      size="sm"
                       onClick={handleShareControlledLink}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F0F12] hover:bg-[#F5F5F7] transition-colors"
                     >
                       {shareCopied ? <Check className="h-3.5 w-3.5 text-emerald-700" /> : <Share2 className="h-3.5 w-3.5" />}
                       {shareCopied ? 'Enlace privado copiado' : 'Compartir'}
-                    </button>
-                    <button
+                    </FestivaButton>
+                    <FestivaButton
                       type="button"
+                      variant="ghost"
+                      size="sm"
                       onClick={handleVerifyIntegrity}
                       disabled={verifyingIntegrity || !activeVersionObj}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#E5E7EB] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F0F12] hover:bg-[#F5F5F7] disabled:opacity-60 transition-colors"
                     >
-                      <ShieldCheck className="h-3.5 w-3.5 text-[#D90479]" />
+                      <ShieldCheck className="h-3.5 w-3.5 text-[#E50078]" />
                       {verifyingIntegrity ? 'Verificando...' : 'Verificar SHA-256'}
-                    </button>
+                    </FestivaButton>
                   </div>
                 </div>
 
@@ -799,9 +803,9 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
 
                 {/* Dual Acceptance Status Strip */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="rounded-2xl border border-[#E5E7EB] bg-[#F5F5F7] p-3.5">
+                  <div className="rounded-2xl border border-[#D9DADF] bg-[#F2F3F6] p-3.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-[#0F0F12]">Aceptación del Cliente</span>
+                      <span className="text-xs font-bold text-[#0B0B0D]">Aceptación del Cliente</span>
                       {selectedContract.clientAcceptedVersion === selectedContract.currentVersion ? (
                         <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
                           <CheckCircle2 className="h-3.5 w-3.5" />
@@ -814,7 +818,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                         </span>
                       )}
                     </div>
-                    <p className="mt-1 text-[11px] text-[#6B7280] truncate">
+                    <p className="mt-1 text-[11px] text-[#777982] truncate">
                       {selectedContract.clientName}
                       {selectedContract.clientAcceptedAtIso
                         ? ` · ${selectedContract.clientAcceptedAtIso}`
@@ -822,9 +826,9 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                     </p>
                   </div>
 
-                  <div className="rounded-2xl border border-[#E5E7EB] bg-[#F5F5F7] p-3.5">
+                  <div className="rounded-2xl border border-[#D9DADF] bg-[#F2F3F6] p-3.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-[#0F0F12]">Aceptación del Proveedor</span>
+                      <span className="text-xs font-bold text-[#0B0B0D]">Aceptación del Proveedor</span>
                       {selectedContract.providerAcceptedVersion === selectedContract.currentVersion ? (
                         <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
                           <CheckCircle2 className="h-3.5 w-3.5" />
@@ -837,7 +841,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                         </span>
                       )}
                     </div>
-                    <p className="mt-1 text-[11px] text-[#6B7280] truncate">
+                    <p className="mt-1 text-[11px] text-[#777982] truncate">
                       {selectedContract.providerBusinessName}
                       {selectedContract.providerAcceptedAtIso
                         ? ` · ${selectedContract.providerAcceptedAtIso}`
@@ -848,8 +852,8 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
 
                 {/* Immutability Notice & Secondary Lifecycle Actions */}
                 <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-                  <div className="flex items-center gap-2 text-xs text-[#6B7280]">
-                    <Lock className="h-3.5 w-3.5 text-[#D90479] shrink-0" />
+                  <div className="flex items-center gap-2 text-xs text-[#777982]">
+                    <Lock className="h-3.5 w-3.5 text-[#E50078] shrink-0" />
                     <span>
                       {hasFirstAcceptanceOnCurrent
                         ? `Versión v${selectedContract.currentVersion} bloqueada tras aceptación. Toda modificación genera una nueva versión.`
@@ -859,8 +863,10 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
 
                   <div className="flex flex-wrap items-center gap-2">
                     {selectedContract.status === 'draft' && userPartyRole && (
-                      <button
+                      <FestivaButton
                         type="button"
+                        variant="primary"
+                        size="sm"
                         onClick={() =>
                           promoteDraftToPending({
                             contract: selectedContract,
@@ -869,30 +875,31 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                             actorRole: userPartyRole,
                           })
                         }
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#D90479] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#B80366]"
                       >
                         Enviar para firmas
-                      </button>
+                      </FestivaButton>
                     )}
 
                     {!(selectedContract.status === 'cancelled' || selectedContract.status === 'completed') && (
                       <>
-                        <button
+                        <FestivaButton
                           type="button"
+                          variant="secondary"
+                          size="sm"
                           onClick={openAmendModal}
-                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-[#0F0F12] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0F0F12] hover:bg-[#F5F5F7]"
                         >
                           <Edit3 className="h-3.5 w-3.5" />
                           {hasFirstAcceptanceOnCurrent ? 'Generar nueva versión' : 'Modificar condiciones'}
-                        </button>
-                        <button
+                        </FestivaButton>
+                        <FestivaButton
                           type="button"
+                          variant="danger"
+                          size="sm"
                           onClick={openCancelModal}
-                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-red-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
                         >
                           <XCircle className="h-3.5 w-3.5" />
                           Cancelar contrato
-                        </button>
+                        </FestivaButton>
                       </>
                     )}
 
@@ -909,7 +916,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                           });
                           setNotice('Contrato marcado como finalizado.');
                         }}
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         Finalizar servicio
@@ -923,7 +930,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                           setDisputeReason('');
                           setShowDisputeModal(true);
                         }}
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-orange-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-orange-800 hover:bg-orange-50"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-orange-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-orange-800 hover:bg-orange-50 transition-colors"
                       >
                         <AlertTriangle className="h-3.5 w-3.5" />
                         Reportar disputa
@@ -931,16 +938,16 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                     )}
                   </div>
                 </div>
-              </div>
+              </FestivaCard>
 
               {/* Panel Switcher: Documento completo vs Historial y auditoría */}
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-1 rounded-2xl bg-[#EAECEF] p-1">
+                <div className="flex items-center gap-1 rounded-2xl bg-[#E8E9EE] p-1">
                   <button
                     type="button"
                     onClick={() => setActivePanelTab('document')}
                     className={`min-h-[38px] rounded-xl px-4 py-1.5 text-xs font-semibold transition-colors ${
-                      activePanelTab === 'document' ? 'bg-[#0F0F12] text-white' : 'text-[#6B7280] hover:text-[#0F0F12]'
+                      activePanelTab === 'document' ? 'bg-[#0B0B0D] text-white' : 'text-[#777982] hover:text-[#0B0B0D]'
                     }`}
                   >
                     Contrato completo
@@ -949,7 +956,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                     type="button"
                     onClick={() => setActivePanelTab('history')}
                     className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-4 py-1.5 text-xs font-semibold transition-colors ${
-                      activePanelTab === 'history' ? 'bg-[#0F0F12] text-white' : 'text-[#6B7280] hover:text-[#0F0F12]'
+                      activePanelTab === 'history' ? 'bg-[#0B0B0D] text-white' : 'text-[#777982] hover:text-[#0B0B0D]'
                     }`}
                   >
                     <History className="h-3.5 w-3.5" />
@@ -959,11 +966,11 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
 
                 {versions.length > 1 && (
                   <div className="flex items-center gap-2 text-xs">
-                    <span className="text-[#6B7280]">Versión visible:</span>
+                    <span className="text-[#777982]">Versión visible:</span>
                     <select
                       value={viewingVersionNum ?? selectedContract.currentVersion}
                       onChange={(e) => setViewingVersionNum(Number(e.target.value))}
-                      className="min-h-[38px] rounded-xl border border-[#E5E7EB] bg-white px-3 font-mono font-semibold text-[#0F0F12]"
+                      className="min-h-[38px] rounded-xl border border-[#D9DADF] bg-white px-3 font-mono font-semibold text-[#0B0B0D] focus:border-[#E50078] focus:outline-none"
                     >
                       {versions.map((v) => (
                         <option key={v.id} value={v.versionNumber}>
@@ -985,7 +992,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                       <button
                         type="button"
                         onClick={() => setViewingVersionNum(selectedContract.currentVersion)}
-                        className="font-bold text-[#0F0F12] underline shrink-0"
+                        className="font-bold text-[#0B0B0D] underline shrink-0"
                       >
                         Ir a vigente
                       </button>
@@ -993,30 +1000,30 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                   )}
 
                   {/* Full Contract Document */}
-                  <div className="festiva-card rounded-3xl p-5 sm:p-7 space-y-6">
+                  <FestivaCard padding="lg" className="space-y-6">
                     {/* Economic Breakdown */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                      <div className="rounded-2xl border border-[#E5E7EB] bg-[#F5F5F7] p-3.5">
-                        <p className="text-[11px] font-medium text-[#6B7280]">Precio total</p>
-                        <p className="mt-1 font-mono text-base font-bold text-[#0F0F12] tabular-nums">
+                      <div className="rounded-2xl border border-[#D9DADF] bg-[#F2F3F6] p-3.5">
+                        <p className="text-[11px] font-medium text-[#777982]">Precio total</p>
+                        <p className="mt-1 font-mono text-base font-bold text-[#0B0B0D] tabular-nums">
                           {formatMoneyMXN(activeVersionObj?.totalAmount ?? selectedContract.totalAmount)}
                         </p>
                       </div>
-                      <div className="rounded-2xl border border-[#E5E7EB] bg-[#F5F5F7] p-3.5">
-                        <p className="text-[11px] font-medium text-[#6B7280]">Anticipo</p>
-                        <p className="mt-1 font-mono text-base font-bold text-[#D90479] tabular-nums">
+                      <div className="rounded-2xl border border-[#D9DADF] bg-[#F2F3F6] p-3.5">
+                        <p className="text-[11px] font-medium text-[#777982]">Anticipo</p>
+                        <p className="mt-1 font-mono text-base font-bold text-[#E50078] tabular-nums">
                           {formatMoneyMXN(activeVersionObj?.depositAmount ?? selectedContract.depositAmount)}
                         </p>
                       </div>
-                      <div className="rounded-2xl border border-[#E5E7EB] bg-[#F5F5F7] p-3.5">
-                        <p className="text-[11px] font-medium text-[#6B7280]">Saldo restante</p>
-                        <p className="mt-1 font-mono text-base font-bold text-[#0F0F12] tabular-nums">
+                      <div className="rounded-2xl border border-[#D9DADF] bg-[#F2F3F6] p-3.5">
+                        <p className="text-[11px] font-medium text-[#777982]">Saldo restante</p>
+                        <p className="mt-1 font-mono text-base font-bold text-[#0B0B0D] tabular-nums">
                           {formatMoneyMXN(activeVersionObj?.balanceAmount ?? selectedContract.balanceAmount)}
                         </p>
                       </div>
-                      <div className="rounded-2xl border border-[#E5E7EB] bg-[#F5F5F7] p-3.5">
-                        <p className="text-[11px] font-medium text-[#6B7280]">Comisión FESTIVA (7%)</p>
-                        <p className="mt-1 font-mono text-base font-bold text-[#0F0F12] tabular-nums">
+                      <div className="rounded-2xl border border-[#D9DADF] bg-[#F2F3F6] p-3.5">
+                        <p className="text-[11px] font-medium text-[#777982]">Comisión FESTIVA (7%)</p>
+                        <p className="mt-1 font-mono text-base font-bold text-[#0B0B0D] tabular-nums">
                           {formatMoneyMXN(activeVersionObj?.commissionAmount ?? selectedContract.commissionAmount)}
                         </p>
                       </div>
@@ -1024,57 +1031,57 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
 
                     {/* Parties & Event Info */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                      <div className="rounded-2xl border border-[#E5E7EB] p-4 space-y-1.5">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#D90479]">Cliente</p>
-                        <p className="text-sm font-bold text-[#0F0F12]">{selectedContract.clientName}</p>
-                        <p className="text-[#6B7280]">Correo: {selectedContract.clientEmail || 'No registrado'}</p>
-                        <p className="text-[#6B7280]">Teléfono: {selectedContract.clientPhone || 'No registrado'}</p>
-                        <p className="font-mono text-[11px] text-[#6B7280]">UID: {selectedContract.clientId}</p>
+                      <div className="rounded-2xl border border-[#D9DADF] p-4 space-y-1.5">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#E50078]">Cliente</p>
+                        <p className="text-sm font-bold text-[#0B0B0D]">{selectedContract.clientName}</p>
+                        <p className="text-[#777982]">Correo: {selectedContract.clientEmail || 'No registrado'}</p>
+                        <p className="text-[#777982]">Teléfono: {selectedContract.clientPhone || 'No registrado'}</p>
+                        <p className="font-mono text-[11px] text-[#777982]">UID: {selectedContract.clientId}</p>
                       </div>
-                      <div className="rounded-2xl border border-[#E5E7EB] p-4 space-y-1.5">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#D90479]">Proveedor</p>
-                        <p className="text-sm font-bold text-[#0F0F12]">{selectedContract.providerBusinessName}</p>
-                        <p className="text-[#6B7280]">Correo: {selectedContract.providerEmail || 'No registrado'}</p>
-                        <p className="text-[#6B7280]">Teléfono: {selectedContract.providerPhone || 'No registrado'} · {selectedContract.providerCity}</p>
-                        <p className="font-mono text-[11px] text-[#6B7280]">UID: {selectedContract.providerOwnerId}</p>
+                      <div className="rounded-2xl border border-[#D9DADF] p-4 space-y-1.5">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#E50078]">Proveedor</p>
+                        <p className="text-sm font-bold text-[#0B0B0D]">{selectedContract.providerBusinessName}</p>
+                        <p className="text-[#777982]">Correo: {selectedContract.providerEmail || 'No registrado'}</p>
+                        <p className="text-[#777982]">Teléfono: {selectedContract.providerPhone || 'No registrado'} · {selectedContract.providerCity}</p>
+                        <p className="font-mono text-[11px] text-[#777982]">UID: {selectedContract.providerOwnerId}</p>
                       </div>
                     </div>
 
                     {/* Event & Service Scope */}
-                    <div className="space-y-2 border-t border-[#E5E7EB] pt-4 text-xs">
-                      <h3 className="text-sm font-bold text-[#0F0F12]">Descripción del servicio, fecha y ubicación</h3>
-                      <p className="text-[#6B7280]">
-                        <strong className="text-[#0F0F12]">Evento:</strong> {selectedContract.eventName} ·{' '}
-                        <strong className="text-[#0F0F12]">Categoría:</strong> {selectedContract.serviceCategory}
+                    <div className="space-y-2 border-t border-[#D9DADF] pt-4 text-xs">
+                      <h3 className="text-sm font-bold text-[#0B0B0D]">Descripción del servicio, fecha y ubicación</h3>
+                      <p className="text-[#777982]">
+                        <strong className="text-[#0B0B0D]">Evento:</strong> {selectedContract.eventName} ·{' '}
+                        <strong className="text-[#0B0B0D]">Categoría:</strong> {selectedContract.serviceCategory}
                       </p>
-                      <p className="text-[#6B7280]">
-                        <strong className="text-[#0F0F12]">Fecha y horario:</strong>{' '}
+                      <p className="text-[#777982]">
+                        <strong className="text-[#0B0B0D]">Fecha y horario:</strong>{' '}
                         {formatDateEs(activeVersionObj?.eventDate ?? selectedContract.eventDate)}{' '}
                         {(activeVersionObj?.eventTime ?? selectedContract.eventTime)
                           ? `· ${activeVersionObj?.eventTime ?? selectedContract.eventTime} hrs`
                           : '· Horario por confirmar en jornada'}
                       </p>
-                      <p className="text-[#6B7280]">
-                        <strong className="text-[#0F0F12]">Ubicación:</strong>{' '}
+                      <p className="text-[#777982]">
+                        <strong className="text-[#0B0B0D]">Ubicación:</strong>{' '}
                         {activeVersionObj?.eventLocation ?? selectedContract.eventLocation}
                       </p>
-                      <div className="mt-2 rounded-xl border border-[#E5E7EB] bg-[#F5F5F7] p-3.5 text-[#0F0F12] whitespace-pre-wrap leading-relaxed">
+                      <div className="mt-2 rounded-xl border border-[#D9DADF] bg-[#F2F3F6] p-3.5 text-[#0B0B0D] whitespace-pre-wrap leading-relaxed">
                         {activeVersionObj?.serviceDescription ?? selectedContract.serviceDescription}
                       </div>
                     </div>
 
                     {/* Terms & Obligations */}
-                    <div className="space-y-2 border-t border-[#E5E7EB] pt-4 text-xs">
-                      <h3 className="text-sm font-bold text-[#0F0F12]">Condiciones de contratación, obligaciones y responsabilidades</h3>
-                      <div className="whitespace-pre-wrap leading-relaxed text-[#374151]">
+                    <div className="space-y-2 border-t border-[#D9DADF] pt-4 text-xs">
+                      <h3 className="text-sm font-bold text-[#0B0B0D]">Condiciones de contratación, obligaciones y responsabilidades</h3>
+                      <div className="whitespace-pre-wrap leading-relaxed text-[#3F414A]">
                         {activeVersionObj?.termsAndObligations ?? selectedContract.termsAndObligations}
                       </div>
                     </div>
 
                     {/* Active Cancellation Policy + Split Result if Cancelled */}
-                    <div className="space-y-2 border-t border-[#E5E7EB] pt-4 text-xs">
-                      <h3 className="text-sm font-bold text-[#0F0F12]">Política de cancelación vigente (comisión 7% y modelo dividido)</h3>
-                      <div className="whitespace-pre-wrap leading-relaxed text-[#374151]">
+                    <div className="space-y-2 border-t border-[#D9DADF] pt-4 text-xs">
+                      <h3 className="text-sm font-bold text-[#0B0B0D]">Política de cancelación vigente (comisión 7% y modelo dividido)</h3>
+                      <div className="whitespace-pre-wrap leading-relaxed text-[#3F414A]">
                         {activeVersionObj?.cancellationPolicySummary ?? selectedContract.cancellationPolicySummary}
                       </div>
 
@@ -1084,16 +1091,16 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                           <p className="text-red-800">Motivo: {selectedContract.cancellationReason}</p>
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
                             <div className="rounded-xl bg-white p-2.5 border border-red-100">
-                              <span className="text-[11px] text-[#6B7280]">Cliente (reembolso)</span>
-                              <p className="font-mono font-bold text-[#0F0F12]">{formatMoneyMXN(selectedContract.splitClientRefund || 0)}</p>
+                              <span className="text-[11px] text-[#777982]">Cliente (reembolso)</span>
+                              <p className="font-mono font-bold text-[#0B0B0D]">{formatMoneyMXN(selectedContract.splitClientRefund || 0)}</p>
                             </div>
                             <div className="rounded-xl bg-white p-2.5 border border-red-100">
-                              <span className="text-[11px] text-[#6B7280]">Proveedor</span>
-                              <p className="font-mono font-bold text-[#0F0F12]">{formatMoneyMXN(selectedContract.splitProviderPayout || 0)}</p>
+                              <span className="text-[11px] text-[#777982]">Proveedor</span>
+                              <p className="font-mono font-bold text-[#0B0B0D]">{formatMoneyMXN(selectedContract.splitProviderPayout || 0)}</p>
                             </div>
                             <div className="rounded-xl bg-white p-2.5 border border-red-100">
-                              <span className="text-[11px] text-[#6B7280]">Plataforma FESTIVA (7%)</span>
-                              <p className="font-mono font-bold text-[#0F0F12]">{formatMoneyMXN(selectedContract.splitPlatformFee || 0)}</p>
+                              <span className="text-[11px] text-[#777982]">Plataforma FESTIVA (7%)</span>
+                              <p className="font-mono font-bold text-[#0B0B0D]">{formatMoneyMXN(selectedContract.splitPlatformFee || 0)}</p>
                             </div>
                           </div>
                         </div>
@@ -1108,27 +1115,27 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                     </div>
 
                     {/* Mexican Legal Compliance & Explicit Formality Notice */}
-                    <div className="space-y-2 border-t border-[#E5E7EB] pt-4 text-xs">
-                      <h3 className="text-sm font-bold text-[#0F0F12] flex items-center gap-1.5">
-                        <Scale className="h-4 w-4 text-[#D90479]" />
+                    <div className="space-y-2 border-t border-[#D9DADF] pt-4 text-xs">
+                      <h3 className="text-sm font-bold text-[#0B0B0D] flex items-center gap-1.5">
+                        <Scale className="h-4 w-4 text-[#E50078]" />
                         Marco legal mexicano y constancia electrónica
                       </h3>
-                      <div className="rounded-2xl border border-[#E5E7EB] bg-[#F5F5F7] p-4 whitespace-pre-wrap leading-relaxed text-[#374151]">
+                      <div className="rounded-2xl border border-[#D9DADF] bg-[#F2F3F6] p-4 whitespace-pre-wrap leading-relaxed text-[#3F414A]">
                         {selectedContract.legalNotice}
                       </div>
                     </div>
 
                     {/* Cryptographic Fingerprint & Canonical Text Toggle */}
-                    <div className="space-y-2 border-t border-[#E5E7EB] pt-4 text-xs">
+                    <div className="space-y-2 border-t border-[#D9DADF] pt-4 text-xs">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-bold text-[#0F0F12]">
+                        <span className="font-bold text-[#0B0B0D]">
                           Huella digital SHA-256 (v{activeVersionObj?.versionNumber ?? selectedContract.currentVersion})
                         </span>
                         <div className="flex items-center gap-3">
                           <button
                             type="button"
                             onClick={() => navigator.clipboard?.writeText(activeVersionObj?.documentSha256 || selectedContract.currentSha256)}
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#D90479] hover:underline"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-[#E50078] hover:underline"
                           >
                             <Copy className="h-3 w-3" />
                             Copiar SHA-256
@@ -1136,81 +1143,81 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                           <button
                             type="button"
                             onClick={() => setShowCanonicalRaw((v) => !v)}
-                            className="text-[11px] font-semibold text-[#0F0F12] hover:underline"
+                            className="text-[11px] font-bold text-[#0B0B0D] hover:underline"
                           >
                             {showCanonicalRaw ? 'Ocultar texto canónico' : 'Ver texto canónico íntegro'}
                           </button>
                         </div>
                       </div>
-                      <p className="font-mono text-[11px] break-all rounded-xl border border-[#E5E7EB] bg-[#F5F5F7] p-3 text-[#0F0F12]">
+                      <p className="font-mono text-[11px] break-all rounded-xl border border-[#D9DADF] bg-[#F2F3F6] p-3 text-[#0B0B0D]">
                         {activeVersionObj?.documentSha256 || selectedContract.currentSha256}
                       </p>
                       {showCanonicalRaw && activeVersionObj?.canonicalText && (
-                        <pre className="max-h-72 overflow-y-auto rounded-xl border border-[#E5E7EB] bg-[#0F0F12] p-4 font-mono text-[11px] text-zinc-100 whitespace-pre-wrap">
+                        <pre className="max-h-72 overflow-y-auto rounded-xl border border-[#D9DADF] bg-[#0B0B0D] p-4 font-mono text-[11px] text-[#F2F3F6] whitespace-pre-wrap">
                           {activeVersionObj.canonicalText}
                         </pre>
                       )}
                     </div>
-                  </div>
+                  </FestivaCard>
 
                   {/* Independent Electronic Acceptance Form (Unchecked-by-default) */}
                   {canUserAcceptCurrent && activeVersionObj && (
                     <form
                       onSubmit={handleSubmitAcceptance}
-                      className="festiva-card rounded-3xl border-2 border-[#D90479]/40 bg-white p-5 sm:p-6 space-y-4"
+                      className="festiva-card rounded-3xl border-2 border-[#E50078]/40 bg-white p-5 sm:p-6 space-y-4"
                     >
                       <div>
-                        <p className="text-xs font-bold uppercase tracking-wider text-[#D90479]">
+                        <p className="text-xs font-bold uppercase tracking-wider text-[#E50078]">
                           Aceptación electrónica ({userPartyRole === 'client' ? 'Parte Cliente' : 'Parte Proveedor'})
                         </p>
-                        <h3 className="mt-1 font-display text-lg font-bold text-[#0F0F12]">
+                        <h3 className="mt-1 font-display text-lg font-extrabold text-[#0B0B0D]">
                           Confirmar consentimiento para versión v{selectedContract.currentVersion}
                         </h3>
-                        <p className="mt-1 text-xs text-[#6B7280]">
+                        <p className="mt-1 text-xs text-[#777982]">
                           Se registrará tu UID autenticado (<span className="font-mono">{user?.uid}</span>), correo, fecha y hora del servidor y la huella SHA-256 exacta del documento visualizado.
                         </p>
                       </div>
 
                       <div className="space-y-3 text-xs">
-                        <label className="flex items-start gap-3 rounded-xl border border-[#E5E7EB] bg-[#F5F5F7] p-3.5 cursor-pointer">
+                        <label className="flex items-start gap-3 rounded-xl border border-[#D9DADF] bg-[#F2F3F6] p-3.5 cursor-pointer">
                           <input
                             type="checkbox"
                             checked={checkboxAck}
                             onChange={(e) => setCheckboxAck(e.target.checked)}
-                            className="mt-0.5 h-4 w-4 accent-[#D90479] shrink-0"
+                            className="mt-0.5 h-4 w-4 accent-[#E50078] shrink-0"
                           />
-                          <span className="text-[#0F0F12] leading-relaxed">
+                          <span className="text-[#0B0B0D] leading-relaxed">
                             Declaro que he visualizado íntegramente el contrato <strong>{selectedContract.folio} v{selectedContract.currentVersion}</strong>, incluyendo precio en MXN, anticipo, obligaciones, comisión del 7% y política de cancelación dividida.
                           </span>
                         </label>
 
-                        <label className="flex items-start gap-3 rounded-xl border border-[#E5E7EB] bg-[#F5F5F7] p-3.5 cursor-pointer">
+                        <label className="flex items-start gap-3 rounded-xl border border-[#D9DADF] bg-[#F2F3F6] p-3.5 cursor-pointer">
                           <input
                             type="checkbox"
                             checked={expressConsentAck}
                             onChange={(e) => setExpressConsentAck(e.target.checked)}
-                            className="mt-0.5 h-4 w-4 accent-[#D90479] shrink-0"
+                            className="mt-0.5 h-4 w-4 accent-[#E50078] shrink-0"
                           />
-                          <span className="text-[#0F0F12] leading-relaxed">
+                          <span className="text-[#0B0B0D] leading-relaxed">
                             <strong>Confirmo expresamente mi consentimiento electrónico</strong> conforme al Código de Comercio y Art. 1803 del Código Civil Federal. Entiendo que esta casilla no sustituye automáticamente a una firma autógrafa ni a una e.firma/FIEL cuando la ley requiera otra formalidad.
                           </span>
                         </label>
 
-                        <label className="flex items-start gap-3 rounded-xl border border-[#E5E7EB] bg-white p-3 cursor-pointer">
+                        <label className="flex items-start gap-3 rounded-xl border border-[#D9DADF] bg-white p-3 cursor-pointer">
                           <input
                             type="checkbox"
                             checked={legalDisclaimerAck}
                             onChange={(e) => setLegalDisclaimerAck(e.target.checked)}
-                            className="mt-0.5 h-4 w-4 accent-[#D90479] shrink-0"
+                            className="mt-0.5 h-4 w-4 accent-[#E50078] shrink-0"
                           />
-                          <span className="text-[#6B7280] leading-relaxed">
+                          <span className="text-[#777982] leading-relaxed">
                             (Opcional / informativo) Autorizo el tratamiento de mis datos de contacto únicamente para ejecutar este contrato conforme a la LFPDPPP.
                           </span>
                         </label>
                       </div>
 
                       <div>
-                        <label className="block text-xs font-semibold text-[#0F0F12] mb-1">
+                        <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">
                           Firma electrónica avanzada / e.firma / certificado adicional (opcional)
                         </label>
                         <input
@@ -1219,111 +1226,113 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                           value={advancedSigInput}
                           onChange={(e) => setAdvancedSigInput(e.target.value)}
                           placeholder="Ej. Folio de certificado FIEL / constancia PSC si la operación lo requiere"
-                          className="w-full min-h-[42px] rounded-xl border border-[#E5E7EB] bg-white px-3.5 text-xs focus:border-[#D90479] focus:outline-none"
+                          className={`${festivaInputClass} text-xs`}
                         />
                       </div>
 
-                      <button
+                      <FestivaButton
                         type="submit"
+                        variant="primary"
+                        size="lg"
                         disabled={submittingAcceptance || !checkboxAck || !expressConsentAck}
-                        className="inline-flex min-h-[48px] w-full sm:w-auto items-center justify-center gap-2 rounded-2xl bg-[#D90479] px-6 py-2.5 text-sm font-bold text-white hover:bg-[#B80366] disabled:opacity-50 transition-colors"
+                        className="w-full sm:w-auto"
                       >
                         <CheckCircle2 className="h-4 w-4" />
                         {submittingAcceptance ? 'Registrando aceptación...' : 'Confirmar aceptación electrónica'}
-                      </button>
+                      </FestivaButton>
                     </form>
                   )}
                 </div>
               ) : (
                 /* History, Versions & Audit Events Tab */
                 <div className="space-y-5">
-                  <div className="festiva-card rounded-3xl p-5 space-y-3">
-                    <h3 className="font-display text-lg font-bold text-[#0F0F12]">
+                  <FestivaCard className="space-y-3">
+                    <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">
                       Versiones históricas inmutables ({versions.length})
                     </h3>
-                    <div className="divide-y divide-[#E5E7EB] text-xs">
+                    <div className="divide-y divide-[#D9DADF] text-xs">
                       {versions.map((v) => (
                         <div key={v.id} className="py-3 space-y-1.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-bold text-[#0F0F12]">
+                            <span className="font-bold text-[#0B0B0D]">
                               Versión v{v.versionNumber} · {formatMoneyMXN(v.totalAmount)}
                             </span>
                             <div className="flex items-center gap-2">
-                              <span className="font-mono text-[11px] text-[#6B7280]">{v.generatedAtIso}</span>
+                              <span className="font-mono text-[11px] text-[#777982]">{v.generatedAtIso}</span>
                               <button
                                 type="button"
                                 onClick={() => {
                                   setViewingVersionNum(v.versionNumber);
                                   setActivePanelTab('document');
                                 }}
-                                className="text-[11px] font-bold text-[#D90479] hover:underline"
+                                className="text-[11px] font-bold text-[#E50078] hover:underline"
                               >
                                 Ver documento
                               </button>
                             </div>
                           </div>
-                          <p className="text-[#6B7280]">{v.changeSummary}</p>
-                          <p className="font-mono text-[11px] text-[#374151] break-all">
+                          <p className="text-[#777982]">{v.changeSummary}</p>
+                          <p className="font-mono text-[11px] text-[#3F414A] break-all">
                             SHA-256: {v.documentSha256}
                           </p>
                         </div>
                       ))}
                     </div>
-                  </div>
+                  </FestivaCard>
 
-                  <div className="festiva-card rounded-3xl p-5 space-y-3">
-                    <h3 className="font-display text-lg font-bold text-[#0F0F12]">
+                  <FestivaCard className="space-y-3">
+                    <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">
                       Constancias de aceptación electrónica ({acceptances.length})
                     </h3>
                     {acceptances.length === 0 ? (
-                      <p className="text-xs text-[#6B7280]">Aún no hay aceptaciones electrónicas registradas.</p>
+                      <p className="text-xs text-[#777982]">Aún no hay aceptaciones electrónicas registradas.</p>
                     ) : (
-                      <div className="divide-y divide-[#E5E7EB] text-xs">
+                      <div className="divide-y divide-[#D9DADF] text-xs">
                         {acceptances.map((a) => (
                           <div key={a.id} className="py-3 space-y-1">
                             <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="font-bold text-[#0F0F12]">
+                              <span className="font-bold text-[#0B0B0D]">
                                 {a.partyRole === 'client' ? 'Cliente' : 'Proveedor'}: {a.acceptedByName} (v{a.versionNumber})
                               </span>
                               <span className="font-mono text-[11px] text-emerald-700">{a.acceptedAtIso}</span>
                             </div>
-                            <p className="text-[#6B7280]">
+                            <p className="text-[#777982]">
                               UID: <span className="font-mono">{a.acceptedByUid}</span> · Correo: {a.acceptedByEmail}
                             </p>
-                            <p className="font-mono text-[11px] text-[#374151] break-all">
+                            <p className="font-mono text-[11px] text-[#3F414A] break-all">
                               SHA-256 aceptado: {a.documentSha256}
                             </p>
                             {a.advancedSignatureRef && (
-                              <p className="text-[#0F0F12]">Firma avanzada ref: {a.advancedSignatureRef}</p>
+                              <p className="text-[#0B0B0D]">Firma avanzada ref: {a.advancedSignatureRef}</p>
                             )}
                           </div>
                         ))}
                       </div>
                     )}
-                  </div>
+                  </FestivaCard>
 
-                  <div className="festiva-card rounded-3xl p-5 space-y-3">
-                    <h3 className="font-display text-lg font-bold text-[#0F0F12]">
+                  <FestivaCard className="space-y-3">
+                    <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">
                       Bitácora de auditoría ({auditEvents.length})
                     </h3>
-                    <div className="divide-y divide-[#E5E7EB] text-xs">
+                    <div className="divide-y divide-[#D9DADF] text-xs">
                       {auditEvents.map((ev) => (
                         <div key={ev.id} className="py-2.5 flex flex-wrap items-start justify-between gap-2">
                           <div>
-                            <p className="font-semibold text-[#0F0F12]">
+                            <p className="font-semibold text-[#0B0B0D]">
                               [v{ev.versionNumber} · {ev.eventType}] {ev.summary}
                             </p>
-                            <p className="text-[11px] text-[#6B7280]">
+                            <p className="text-[11px] text-[#777982]">
                               Actor: {ev.actorName} ({ev.actorRole}) · UID: <span className="font-mono">{ev.actorUid}</span>
                             </p>
                           </div>
-                          <span className="font-mono text-[10px] text-[#6B7280]">
+                          <span className="font-mono text-[10px] text-[#777982]">
                             SHA {ev.documentSha256.slice(0, 10)}...
                           </span>
                         </div>
                       ))}
                     </div>
-                  </div>
+                  </FestivaCard>
                 </div>
               )}
             </div>
@@ -1334,20 +1343,20 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
       {/* AMEND / NEW VERSION MODAL */}
       {showAmendModal && selectedContract && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-2xl rounded-3xl border border-[#E5E7EB] bg-white p-6 shadow-2xl max-h-[92vh] overflow-y-auto space-y-4">
-            <div className="flex items-start justify-between gap-3 border-b border-[#E5E7EB] pb-3">
+          <div className="w-full max-w-2xl rounded-3xl border border-[#D9DADF] bg-white p-6 shadow-2xl max-h-[92vh] overflow-y-auto space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-[#D9DADF] pb-3">
               <div>
-                <h2 className="font-display text-xl font-bold text-[#0F0F12]">
+                <h2 className="font-display text-xl font-extrabold text-[#0B0B0D]">
                   Emitir nueva versión (v{selectedContract.currentVersion + 1})
                 </h2>
-                <p className="mt-1 text-xs text-[#6B7280]">
+                <p className="mt-1 text-xs text-[#777982]">
                   La versión anterior queda guardada sin cambios. Al publicar v{selectedContract.currentVersion + 1}, ambas partes deberán aceptar nuevamente.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowAmendModal(false)}
-                className="text-xs font-bold text-[#6B7280] hover:text-[#0F0F12]"
+                className="text-xs font-bold text-[#777982] hover:text-[#0B0B0D]"
               >
                 Cerrar
               </button>
@@ -1355,7 +1364,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
 
             <form onSubmit={handleSubmitAmendment} className="space-y-3.5 text-xs">
               <div>
-                <label className="block font-bold text-[#0F0F12] mb-1">Motivo de la modificación *</label>
+                <label className="block font-bold text-[#0B0B0D] mb-1">Motivo de la modificación *</label>
                 <input
                   type="text"
                   required
@@ -1364,46 +1373,46 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                   value={amendSummary}
                   onChange={(e) => setAmendSummary(e.target.value)}
                   placeholder="Ej. Ajuste de horario y ampliación de 2 horas de servicio"
-                  className="w-full min-h-[42px] rounded-xl border border-[#E5E7EB] px-3"
+                  className={`${festivaInputClass} text-xs`}
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-bold text-[#0F0F12] mb-1">Fecha del evento</label>
+                  <label className="block font-bold text-[#0B0B0D] mb-1">Fecha del evento</label>
                   <input
                     type="date"
                     required
                     value={amendDate}
                     onChange={(e) => setAmendDate(e.target.value)}
-                    className="w-full min-h-[42px] rounded-xl border border-[#E5E7EB] px-3"
+                    className={`${festivaInputClass} text-xs`}
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-[#0F0F12] mb-1">Horario</label>
+                  <label className="block font-bold text-[#0B0B0D] mb-1">Horario</label>
                   <input
                     type="time"
                     value={amendTime}
                     onChange={(e) => setAmendTime(e.target.value)}
-                    className="w-full min-h-[42px] rounded-xl border border-[#E5E7EB] px-3"
+                    className={`${festivaInputClass} text-xs`}
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-[#0F0F12] mb-1">Ubicación</label>
+                  <label className="block font-bold text-[#0B0B0D] mb-1">Ubicación</label>
                   <input
                     type="text"
                     required
                     maxLength={200}
                     value={amendLocation}
                     onChange={(e) => setAmendLocation(e.target.value)}
-                    className="w-full min-h-[42px] rounded-xl border border-[#E5E7EB] px-3"
+                    className={`${festivaInputClass} text-xs`}
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-[#0F0F12] mb-1">Precio total (MXN)</label>
+                  <label className="block font-bold text-[#0B0B0D] mb-1">Precio total (MXN)</label>
                   <input
                     type="number"
                     min={0}
@@ -1411,11 +1420,11 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                     required
                     value={amendTotal}
                     onChange={(e) => setAmendTotal(Number(e.target.value))}
-                    className="w-full min-h-[42px] rounded-xl border border-[#E5E7EB] px-3 font-mono"
+                    className={`${festivaInputClass} font-mono text-xs tabular-nums`}
                   />
                 </div>
                 <div>
-                  <label className="block font-bold text-[#0F0F12] mb-1">Anticipo (MXN)</label>
+                  <label className="block font-bold text-[#0B0B0D] mb-1">Anticipo (MXN)</label>
                   <input
                     type="number"
                     min={0}
@@ -1423,73 +1432,73 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                     required
                     value={amendDeposit}
                     onChange={(e) => setAmendDeposit(Number(e.target.value))}
-                    className="w-full min-h-[42px] rounded-xl border border-[#E5E7EB] px-3 font-mono"
+                    className={`${festivaInputClass} font-mono text-xs tabular-nums`}
                   />
                 </div>
               </div>
 
               <div>
-                <label className="block font-bold text-[#0F0F12] mb-1">Descripción del servicio</label>
+                <label className="block font-bold text-[#0B0B0D] mb-1">Descripción del servicio</label>
                 <textarea
                   rows={3}
                   required
                   maxLength={2500}
                   value={amendDesc}
                   onChange={(e) => setAmendDesc(e.target.value)}
-                  className="w-full rounded-xl border border-[#E5E7EB] p-3"
+                  className={`${festivaTextareaClass} text-xs`}
                 />
               </div>
 
               <div>
-                <label className="block font-bold text-[#0F0F12] mb-1">Obligaciones y condiciones</label>
+                <label className="block font-bold text-[#0B0B0D] mb-1">Obligaciones y condiciones</label>
                 <textarea
                   rows={3}
                   required
                   maxLength={4000}
                   value={amendTerms}
                   onChange={(e) => setAmendTerms(e.target.value)}
-                  className="w-full rounded-xl border border-[#E5E7EB] p-3"
+                  className={`${festivaTextareaClass} text-xs`}
                 />
               </div>
 
               <div>
-                <label className="block font-bold text-[#0F0F12] mb-1">Política de cancelación aplicable</label>
+                <label className="block font-bold text-[#0B0B0D] mb-1">Política de cancelación aplicable</label>
                 <textarea
                   rows={3}
                   required
                   maxLength={2500}
                   value={amendPolicy}
                   onChange={(e) => setAmendPolicy(e.target.value)}
-                  className="w-full rounded-xl border border-[#E5E7EB] p-3"
+                  className={`${festivaTextareaClass} text-xs`}
                 />
               </div>
 
               <div>
-                <label className="block font-bold text-[#0F0F12] mb-1">Referencia firma avanzada / e.firma (opcional)</label>
+                <label className="block font-bold text-[#0B0B0D] mb-1">Referencia firma avanzada / e.firma (opcional)</label>
                 <input
                   type="text"
                   maxLength={200}
                   value={amendAdvSig}
                   onChange={(e) => setAmendAdvSig(e.target.value)}
-                  className="w-full min-h-[40px] rounded-xl border border-[#E5E7EB] px-3"
+                  className={`${festivaInputClass} text-xs`}
                 />
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <button
+                <FestivaButton
                   type="button"
+                  variant="ghost"
                   onClick={() => setShowAmendModal(false)}
-                  className="min-h-[42px] rounded-xl border border-[#E5E7EB] px-4 font-semibold"
                 >
                   Cancelar
-                </button>
-                <button
+                </FestivaButton>
+                <FestivaButton
                   type="submit"
+                  variant="primary"
                   disabled={submittingAmend}
-                  className="min-h-[42px] rounded-xl bg-[#D90479] px-5 font-bold text-white hover:bg-[#B80366] disabled:opacity-60"
                 >
                   {submittingAmend ? 'Emitiendo versión...' : `Emitir versión v${selectedContract.currentVersion + 1}`}
-                </button>
+                </FestivaButton>
               </div>
             </form>
           </div>
@@ -1499,18 +1508,18 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
       {/* CANCELLATION & 7% SPLIT MODEL MODAL */}
       {showCancelModal && selectedContract && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-3xl border border-[#E5E7EB] bg-white p-6 shadow-2xl space-y-4">
-            <div className="flex items-start justify-between gap-3 border-b border-[#E5E7EB] pb-3">
+          <div className="w-full max-w-lg rounded-3xl border border-[#D9DADF] bg-white p-6 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-3 border-b border-[#D9DADF] pb-3">
               <div>
-                <h2 className="font-display text-xl font-bold text-[#0F0F12]">Cancelar contrato {selectedContract.folio}</h2>
-                <p className="mt-1 text-xs text-[#6B7280]">
+                <h2 className="font-display text-xl font-extrabold text-[#0B0B0D]">Cancelar contrato {selectedContract.folio}</h2>
+                <p className="mt-1 text-xs text-[#777982]">
                   Se aplicará la política activa aceptada con comisión FESTIVA del {(FESTIVA_COMMISSION_RATE * 100).toFixed(0)}% y registro dividido.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setShowCancelModal(false)}
-                className="text-xs font-bold text-[#6B7280] hover:text-[#0F0F12]"
+                className="text-xs font-bold text-[#777982] hover:text-[#0B0B0D]"
               >
                 Cerrar
               </button>
@@ -1518,7 +1527,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
 
             <form onSubmit={handleConfirmCancel} className="space-y-3.5 text-xs">
               <div>
-                <label className="block font-bold text-[#0F0F12] mb-1">Monto cubierto / pagado base (MXN)</label>
+                <label className="block font-bold text-[#0B0B0D] mb-1">Monto cubierto / pagado base (MXN)</label>
                 <input
                   type="number"
                   min={0}
@@ -1526,22 +1535,22 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                   step="0.01"
                   value={cancelCoveredAmount}
                   onChange={(e) => setCancelCoveredAmount(Number(e.target.value))}
-                  className="w-full min-h-[42px] rounded-xl border border-[#E5E7EB] px-3 font-mono"
+                  className={`${festivaInputClass} font-mono text-xs tabular-nums`}
                 />
               </div>
 
-              <label className="flex items-center gap-2.5 rounded-xl border border-[#E5E7EB] bg-[#F5F5F7] p-3 cursor-pointer">
+              <label className="flex items-center gap-2.5 rounded-xl border border-[#D9DADF] bg-[#F2F3F6] p-3 cursor-pointer text-[#0B0B0D]">
                 <input
                   type="checkbox"
                   checked={cancelForceMajeure}
                   onChange={(e) => setCancelForceMajeure(e.target.checked)}
-                  className="h-4 w-4 accent-[#D90479]"
+                  className="h-4 w-4 accent-[#E50078]"
                 />
                 <span>Cancelación por mutuo acuerdo o fuerza mayor acreditada</span>
               </label>
 
               <div>
-                <label className="block font-bold text-[#0F0F12] mb-1">Motivo de cancelación *</label>
+                <label className="block font-bold text-[#0B0B0D] mb-1">Motivo de cancelación *</label>
                 <textarea
                   rows={2}
                   required
@@ -1550,30 +1559,30 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                   value={cancelReason}
                   onChange={(e) => setCancelReason(e.target.value)}
                   placeholder="Describe el motivo de la cancelación..."
-                  className="w-full rounded-xl border border-[#E5E7EB] p-3"
+                  className={`${festivaTextareaClass} text-xs`}
                 />
               </div>
 
-              <div className="rounded-2xl border border-[#E5E7EB] bg-[#F5F5F7] p-4 space-y-2">
+              <div className="rounded-2xl border border-[#D9DADF] bg-[#F2F3F6] p-4 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-[#0F0F12]">Cálculo dividido en tiempo real</span>
-                  {calculatingSplit && <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#D90479]" />}
+                  <span className="font-bold text-[#0B0B0D]">Cálculo dividido en tiempo real</span>
+                  {calculatingSplit && <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#E50078]" />}
                 </div>
                 {cancelPreview && (
                   <>
-                    <p className="text-[11px] text-[#6B7280]">{cancelPreview.splitPolicyTier}</p>
+                    <p className="text-[11px] text-[#777982]">{cancelPreview.splitPolicyTier}</p>
                     <div className="grid grid-cols-3 gap-2 pt-1">
-                      <div className="rounded-xl bg-white p-2 border border-[#E5E7EB]">
-                        <p className="text-[10px] text-[#6B7280]">Cliente</p>
-                        <p className="font-mono font-bold text-[#0F0F12]">{formatMoneyMXN(cancelPreview.splitClientRefund)}</p>
+                      <div className="rounded-xl bg-white p-2 border border-[#D9DADF]">
+                        <p className="text-[10px] text-[#777982]">Cliente</p>
+                        <p className="font-mono font-bold text-[#0B0B0D]">{formatMoneyMXN(cancelPreview.splitClientRefund)}</p>
                       </div>
-                      <div className="rounded-xl bg-white p-2 border border-[#E5E7EB]">
-                        <p className="text-[10px] text-[#6B7280]">Proveedor</p>
-                        <p className="font-mono font-bold text-[#0F0F12]">{formatMoneyMXN(cancelPreview.splitProviderPayout)}</p>
+                      <div className="rounded-xl bg-white p-2 border border-[#D9DADF]">
+                        <p className="text-[10px] text-[#777982]">Proveedor</p>
+                        <p className="font-mono font-bold text-[#0B0B0D]">{formatMoneyMXN(cancelPreview.splitProviderPayout)}</p>
                       </div>
-                      <div className="rounded-xl bg-white p-2 border border-[#E5E7EB]">
-                        <p className="text-[10px] text-[#6B7280]">FESTIVA (7%)</p>
-                        <p className="font-mono font-bold text-[#D90479]">{formatMoneyMXN(cancelPreview.splitPlatformFee)}</p>
+                      <div className="rounded-xl bg-white p-2 border border-[#D9DADF]">
+                        <p className="text-[10px] text-[#777982]">FESTIVA (7%)</p>
+                        <p className="font-mono font-bold text-[#E50078]">{formatMoneyMXN(cancelPreview.splitPlatformFee)}</p>
                       </div>
                     </div>
                   </>
@@ -1581,17 +1590,17 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
               </div>
 
               <div className="flex justify-end gap-2 pt-2">
-                <button
+                <FestivaButton
                   type="button"
+                  variant="ghost"
                   onClick={() => setShowCancelModal(false)}
-                  className="min-h-[42px] rounded-xl border border-[#E5E7EB] px-4 font-semibold"
                 >
                   Volver
-                </button>
+                </FestivaButton>
                 <button
                   type="submit"
                   disabled={submittingCancel}
-                  className="min-h-[42px] rounded-xl bg-red-700 px-5 font-bold text-white hover:bg-red-800 disabled:opacity-60"
+                  className="min-h-[42px] rounded-2xl bg-red-700 px-5 font-bold text-white hover:bg-red-800 disabled:opacity-60 transition-colors"
                 >
                   {submittingCancel ? 'Cancelando...' : 'Confirmar cancelación'}
                 </button>
@@ -1604,9 +1613,9 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
       {/* DISPUTE MODAL */}
       {showDisputeModal && selectedContract && user && userPartyRole && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-3xl border border-[#E5E7EB] bg-white p-6 shadow-2xl space-y-4">
-            <h2 className="font-display text-lg font-bold text-[#0F0F12]">Reportar disputa en contrato</h2>
-            <p className="text-xs text-[#6B7280]">
+          <div className="w-full max-w-md rounded-3xl border border-[#D9DADF] bg-white p-6 shadow-2xl space-y-4">
+            <h2 className="font-display text-lg font-extrabold text-[#0B0B0D]">Reportar disputa en contrato</h2>
+            <p className="text-xs text-[#777982]">
               El contrato {selectedContract.folio} pasará a estado <strong>En disputa</strong> para su revisión y constancia en auditoría.
             </p>
             <textarea
@@ -1617,16 +1626,17 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
               value={disputeReason}
               onChange={(e) => setDisputeReason(e.target.value)}
               placeholder="Describe el desacuerdo o incumplimiento..."
-              className="w-full rounded-xl border border-[#E5E7EB] p-3 text-xs"
+              className={`${festivaTextareaClass} text-xs`}
             />
             <div className="flex justify-end gap-2">
-              <button
+              <FestivaButton
                 type="button"
+                variant="ghost"
+                size="sm"
                 onClick={() => setShowDisputeModal(false)}
-                className="min-h-[40px] rounded-xl border border-[#E5E7EB] px-4 text-xs font-semibold"
               >
                 Cancelar
-              </button>
+              </FestivaButton>
               <button
                 type="button"
                 disabled={disputeReason.trim().length < 4}
@@ -1642,7 +1652,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                   setShowDisputeModal(false);
                   setNotice('Contrato marcado en disputa.');
                 }}
-                className="min-h-[40px] rounded-xl bg-orange-700 px-4 text-xs font-bold text-white hover:bg-orange-800 disabled:opacity-50"
+                className="min-h-[38px] rounded-xl bg-orange-700 px-4 text-xs font-bold text-white hover:bg-orange-800 disabled:opacity-50 transition-colors"
               >
                 Registrar disputa
               </button>

@@ -29,19 +29,19 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
       }
 
       return (
-        <div className="flex min-h-screen items-center justify-center bg-[#F5F5F7] p-6">
-          <div className="w-full max-w-md rounded-3xl border border-[#E5E7EB] bg-white p-6 shadow-sm">
-            <div className="flex items-center gap-3 text-[#0F0F12]">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDF2F8] text-[#D90479] shrink-0">
+        <div className="flex min-h-screen items-center justify-center bg-[#F2F3F6] p-6">
+          <div className="w-full max-w-md rounded-3xl border border-[#D9DADF] bg-white p-6 shadow-sm">
+            <div className="flex items-center gap-3 text-[#0B0B0D]">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDF0F6] text-[#E50078] shrink-0">
                 <AlertTriangle className="h-5 w-5" />
               </div>
-              <h2 className="font-display text-lg font-bold text-[#0F0F12]">Ups, algo salió mal</h2>
+              <h2 className="font-display text-lg font-bold text-[#0B0B0D]">Ups, algo salió mal</h2>
             </div>
-            <p className="mt-3 text-sm leading-relaxed text-[#6B7280] break-words">{friendlyMsg}</p>
+            <p className="mt-3 text-sm leading-relaxed text-[#777982] break-words">{friendlyMsg}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="mt-5 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#D90479] px-4 py-2.5 text-sm font-semibold text-white hover:bg-[#B80366] transition-colors"
+              className="mt-5 inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#E50078] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#C40066] transition-colors"
             >
               <RotateCcw className="h-4 w-4" />
               Recargar FESTIVA

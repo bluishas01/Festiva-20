@@ -18,16 +18,16 @@ export const FestivaLogo: React.FC<FestivaLogoProps> = ({
     <span className="inline-flex flex-col leading-none whitespace-nowrap shrink-0 select-none">
       <span
         className={`font-display ${wordmarkClass} font-extrabold tracking-[0.06em] ${
-          inverted ? 'text-white' : 'text-[#0F0F12]'
+          inverted ? 'text-white' : 'text-[#0B0B0D]'
         }`}
       >
-        <span className="text-[#D90479]">F</span>
+        <span className="text-[#E50078]">F</span>
         <span>ESTIVA</span>
       </span>
       {showTagline && (
         <span
           className={`mt-1 text-[11px] font-medium tracking-normal ${
-            inverted ? 'text-white/75' : 'text-[#6B7280]'
+            inverted ? 'text-white/75' : 'text-[#777982]'
           }`}
         >
           Todo para tu evento, sin complicarte.
@@ -67,7 +67,7 @@ export const FestivaMonogram: React.FC<FestivaMonogramProps> = ({
   return (
     <div
       aria-hidden="true"
-      className={`inline-flex items-center justify-center bg-[#0F0F12] font-display font-extrabold text-[#D90479] shrink-0 select-none ${sizeClass} ${radiusClass} ${className}`}
+      className={`inline-flex items-center justify-center bg-[#0B0B0D] font-display font-extrabold text-[#E50078] shrink-0 select-none ${sizeClass} ${radiusClass} ${className}`}
     >
       F
     </div>

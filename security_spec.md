@@ -4,7 +4,7 @@
 
 1. **Aislamiento de PII (Pilar 6)**: `/users/{userId}` y `/notifications/{notifId}` contienen datos personales y solo pueden ser leídos/escritos por su propietario (`request.auth.uid == userId`) o un administrador verificado.
 2. **Puerta Maestra Relacional y Sin `get()` en `list` (Pilares 1 y 8)**: Todas las subcolecciones de eventos (`/events/{eventId}/tasks`, `/expenses`, `/guests`, `/tables`) validan el propietario del evento padre mediante `get()` en `create` y almacenan `ownerId` inmutable para permitir consultas `list` seguras sin lecturas O(n).
-3. **Anti-Escalamiento de Privilegios (Pilares 2 y 4)**: Ningún usuario puede auto-asignarse rol de administrador en `/users` ni aprobar o destacar su propio perfil en `/providers`. Solo un administrador verificado (`email_verified == true` + registro en `/admins` o correo maestro) puede aprobar/suspender proveedores, moderar reseñas o gestionar categorías.
+3. **Anti-Escalamiento de Privilegios (Pilares 2 y 4)**: Ningún usuario puede auto-asignarse rol de administrador en `/users`, destacar su propio perfil (`isFeatured: true`) ni reactivar un perfil suspendido/rechazado en `/providers`. Solo un administrador verificado (`email_verified == true` + registro en `/admins` o correo maestro) puede suspender/rechazar/destacar proveedores, moderar reseñas/fotos o gestionar categorías.
 4. **Integridad Temporal y Documental (Pilar 4.13)**: Todos los `createdAt` y `updatedAt` deben coincidir estrictamente con `request.time` del servidor; los IDs de documento cumplen `^[a-zA-Z0-9_\-]+$` con longitud máxima de 128 caracteres.
 5. **Bloqueo de Estados Terminales**: Eventos `completed`/`cancelled`, cotizaciones `rejected`/`cancelled`, y reportes `resolved`/`dismissed` quedan bloqueados ante ediciones de usuarios no administradores.
 6. **Validación de Esquema en Updates**: Todo bloque `allow update` inicia con `isValid[Entity](incoming())` y valida llaves modificadas con `affectedKeys().hasOnly(...)`.
@@ -13,7 +13,7 @@
 
 1. **Shadow Field Injection on User**: Crear `/users/u1` incluyendo `isAdmin: true` -> Rechazado por `hasOnly`.
 2. **Email Spoofing**: Intentar acción administrativa con `email: 'lift884@gmail.com'` y `email_verified: false` -> Rechazado por `isVerifiedUser()`.
-3. **Self-Approval Provider**: Crear `/providers/p1` con `approvalStatus: 'approved'` o `isFeatured: true` -> Rechazado.
+3. **Self-Featuring / Un-Suspend Provider**: Crear `/providers/p1` con `isFeatured: true` o `approvalStatus: 'suspended'` o intentar cambiar `approvalStatus` propio en update -> Rechazado.
 4. **ID Poisoning**: Escribir `/events/../../evil` o ID > 128 caracteres -> Rechazado por `isValidId()`.
 5. **Orphan Subcollection Write**: Crear tarea en `/events/no-existe/tasks/t1` -> Rechazado por `exists()` / `get()` en el padre.
 6. **Cross-Owner Event Hijack**: Crear gasto en `/events/ev1/expenses/ex1` perteneciente a otro usuario -> Rechazado por Master Gate.

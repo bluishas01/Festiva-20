@@ -2,6 +2,7 @@ import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import dotenv from 'dotenv';
 import PDFDocument from 'pdfkit';
@@ -122,6 +123,7 @@ function getGeminiClient(): GoogleGenAI | null {
 
 async function startServer() {
   const app = express();
+  const httpServer = http.createServer(app);
   const PORT = 3000;
 
   app.use(express.json({ limit: '1mb' }));
@@ -665,10 +667,10 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
     doc.pipe(res);
 
     // Header band
-    doc.rect(0, 0, doc.page.width, 76).fill('#0F0F12');
-    doc.fillColor('#D90479').fontSize(10).font('Helvetica-Bold').text('FESTIVA · CONTRATO DIGITAL INDIVIDUAL', 50, 20);
+    doc.rect(0, 0, doc.page.width, 76).fill('#0B0B0D');
+    doc.fillColor('#E50078').fontSize(10).font('Helvetica-Bold').text('FESTIVA · CONTRATO DIGITAL INDIVIDUAL', 50, 20);
     doc.fillColor('#FFFFFF').fontSize(16).font('Helvetica-Bold').text(`Folio: ${contract.folio}   |   Versión v${versionNumber}`, 50, 36);
-    doc.fillColor('#D1D5DB').fontSize(8.5).font('Helvetica').text(
+    doc.fillColor('#D9DADF').fontSize(8.5).font('Helvetica').text(
       `Estado: ${CONTRACT_STATUS_LABELS[contract.status] || contract.status}   ·   ID Contratación: ${contract.quoteId}   ·   Generado (UTC): ${generatedIso}`,
       50,
       58
@@ -680,15 +682,15 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
     const sectionTitle = (title: string) => {
       if (doc.y > 680) doc.addPage();
       doc.moveDown(0.5);
-      doc.fillColor('#D90479').fontSize(9.5).font('Helvetica-Bold').text(title.toUpperCase());
-      doc.moveTo(50, doc.y + 2).lineTo(562, doc.y + 2).strokeColor('#E5E7EB').lineWidth(0.75).stroke();
+      doc.fillColor('#E50078').fontSize(9.5).font('Helvetica-Bold').text(title.toUpperCase());
+      doc.moveTo(50, doc.y + 2).lineTo(562, doc.y + 2).strokeColor('#D9DADF').lineWidth(0.75).stroke();
       doc.moveDown(0.45);
-      doc.fillColor('#0F0F12').font('Helvetica').fontSize(9.5);
+      doc.fillColor('#0B0B0D').font('Helvetica').fontSize(9.5);
     };
 
     const row = (label: string, value: string) => {
       doc.font('Helvetica-Bold').fillColor('#374151').text(`${label}: `, { continued: true });
-      doc.font('Helvetica').fillColor('#0F0F12').text(value);
+      doc.font('Helvetica').fillColor('#0B0B0D').text(value);
     };
 
     // 1. Parties
@@ -707,7 +709,7 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
     row('Categoría', contract.serviceCategory);
     doc.moveDown(0.2);
     doc.font('Helvetica-Bold').fillColor('#374151').text('Descripción del servicio:');
-    doc.font('Helvetica').fillColor('#0F0F12').text(serviceDescription, { align: 'left' });
+    doc.font('Helvetica').fillColor('#0B0B0D').text(serviceDescription, { align: 'left' });
 
     // 3. Financials
     sectionTitle('3. Condiciones Económicas (MXN)');
@@ -718,16 +720,16 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
 
     // 4. Obligations
     sectionTitle('4. Condiciones de Contratación, Obligaciones y Responsabilidades');
-    doc.font('Helvetica').fontSize(9).fillColor('#111827').text(termsAndObligations, { lineGap: 2 });
+    doc.font('Helvetica').fontSize(9).fillColor('#0B0B0D').text(termsAndObligations, { lineGap: 2 });
 
     // 5. Cancellation Policy + Split Result if cancelled
     sectionTitle('5. Política de Cancelación Vigente y Modelo Dividido');
-    doc.font('Helvetica').fontSize(9).fillColor('#111827').text(cancellationPolicySummary, { lineGap: 2 });
+    doc.font('Helvetica').fontSize(9).fillColor('#0B0B0D').text(cancellationPolicySummary, { lineGap: 2 });
 
     if (contract.status === 'cancelled' && typeof contract.splitClientRefund === 'number') {
       doc.moveDown(0.4);
       doc.font('Helvetica-Bold').fillColor('#B91C1C').text('Liquidación Registrada por Cancelación:');
-      doc.font('Helvetica').fillColor('#0F0F12');
+      doc.font('Helvetica').fillColor('#0B0B0D');
       row('Tramo aplicado', contract.splitPolicyTier || 'Política activa FESTIVA');
       row('Cancelado por', contract.cancelledByRole === 'provider' ? 'Proveedor' : contract.cancelledByRole === 'admin' ? 'Administración' : 'Cliente');
       row('Motivo', contract.cancellationReason || 'No especificado');
@@ -738,7 +740,7 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
 
     // 6. Legal Notice
     sectionTitle('6. Marco Legal Aplicable en México y Formalidad');
-    doc.font('Helvetica').fontSize(8.8).fillColor('#111827').text(contract.legalNotice || MEXICAN_LEGAL_COMPLIANCE_NOTICE, { lineGap: 2 });
+    doc.font('Helvetica').fontSize(8.8).fillColor('#0B0B0D').text(contract.legalNotice || MEXICAN_LEGAL_COMPLIANCE_NOTICE, { lineGap: 2 });
     if (contract.advancedSignatureOption) {
       doc.moveDown(0.2);
       row('Referencia adicional (e.firma / FIEL / certificado)', contract.advancedSignatureOption);
@@ -746,16 +748,16 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
 
     // 7. Integrity & Electronic Acceptances
     sectionTitle('7. Integridad SHA-256 y Constancias de Aceptación Electrónica');
-    doc.font('Courier').fontSize(8).fillColor('#0F0F12').text(`SHA-256 del documento (v${versionNumber}): ${sha256}`);
+    doc.font('Courier').fontSize(8).fillColor('#0B0B0D').text(`SHA-256 del documento (v${versionNumber}): ${sha256}`);
     doc.font('Helvetica').fontSize(9).moveDown(0.35);
 
     const versionAcceptances = acceptances.filter((a) => a.versionNumber === versionNumber);
     if (versionAcceptances.length === 0) {
-      doc.fillColor('#6B7280').text('Aún no se registran aceptaciones electrónicas para esta versión.');
+      doc.fillColor('#777982').text('Aún no se registran aceptaciones electrónicas para esta versión.');
     } else {
       for (const acc of versionAcceptances) {
         if (doc.y > 690) doc.addPage();
-        doc.font('Helvetica-Bold').fillColor('#0F0F12').text(
+        doc.font('Helvetica-Bold').fillColor('#0B0B0D').text(
           `Aceptación ${acc.partyRole === 'client' ? 'del Cliente' : 'del Proveedor'} — ${acc.acceptedByName}`
         );
         doc.font('Helvetica').fontSize(8.5).fillColor('#374151').text(
@@ -777,7 +779,11 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        ws: { server: httpServer },
+        allowedHosts: true,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -793,7 +799,7 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`FESTIVA server listening on http://0.0.0.0:${PORT}`);
   });
 }

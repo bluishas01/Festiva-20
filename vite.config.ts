@@ -19,8 +19,8 @@ export default defineConfig(() => {
           short_name: 'FESTIVA',
           description:
             'Todo para tu evento, sin complicarte. Organiza celebraciones, pide precios, lleva tus invitados e invitaciones digitales en México.',
-          theme_color: '#0F0F12',
-          background_color: '#F5F5F7',
+          theme_color: '#0B0B0D',
+          background_color: '#F2F3F6',
           display: 'standalone',
           start_url: '/',
           scope: '/',

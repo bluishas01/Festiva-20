@@ -6,6 +6,13 @@ import { useAuth } from '../context/AuthContext';
 import { CONTRACT_STATUS_LABELS } from '../lib/contractEngine';
 import { generateContractFromQuote } from '../lib/contractService';
 import {
+  FestivaButton,
+  FestivaCard,
+  FestivaSectionHeader,
+  FestivaStatusBadge,
+  type StatusTone,
+} from './FestivaUI';
+import {
   formatDateEs,
   formatMXN,
   type ContractRecord,
@@ -31,6 +38,15 @@ const QUOTE_STATUS_LABEL: Record<QuoteStatus, string> = {
   hired: 'Contratada',
   rejected: 'Rechazada',
   cancelled: 'Cancelada',
+};
+
+const QUOTE_STATUS_TONE: Record<QuoteStatus, StatusTone> = {
+  requested: 'warning',
+  quoted: 'magenta',
+  accepted: 'magenta',
+  hired: 'success',
+  rejected: 'neutral',
+  cancelled: 'danger',
 };
 
 export const QuotesHub: React.FC<QuotesHubProps> = ({
@@ -154,27 +170,16 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E5E7EB] pb-5">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-[0.06em] text-[#D90479]">
-            Precios y contrataciones
-          </p>
-          <h1 className="mt-1.5 font-display text-2xl sm:text-3xl font-bold text-[#0F0F12]">
-            Compara tus opciones
-          </h1>
-          <p className="mt-1 text-sm text-[#6B7280]">
-            Revisa los precios que te enviaron, compáralos en MXN y elige el mejor para tu fiesta.
-          </p>
-        </div>
-
-        <button
-          type="button"
-          onClick={onNavigateMarketplace}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl bg-[#D90479] px-5 py-2 text-xs font-semibold text-white hover:bg-[#B80366] transition-colors whitespace-nowrap shrink-0"
-        >
-          Pedir otro precio
-        </button>
-      </div>
+      <FestivaSectionHeader
+        kicker="Precios y contrataciones"
+        title="Compara tus opciones"
+        subtitle="Revisa los precios que te enviaron, compáralos en MXN y elige el mejor para tu fiesta."
+        action={
+          <FestivaButton variant="primary" size="md" onClick={onNavigateMarketplace}>
+            Pedir otro precio
+          </FestivaButton>
+        }
+      />
 
       {actionNotice && (
         <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900">
@@ -184,7 +189,7 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
       )}
 
       {/* Filter Tabs */}
-      <div className="flex items-center gap-1 rounded-2xl bg-[#EAECEF] p-1 w-fit overflow-x-auto max-w-full">
+      <div className="flex items-center gap-1 rounded-2xl bg-[#E8E9EE] p-1 w-fit overflow-x-auto max-w-full">
         {[
           { id: 'all', label: `Todas (${clientQuotes.length})` },
           { id: 'active', label: 'En proceso' },
@@ -196,7 +201,7 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
             type="button"
             onClick={() => setFilter(t.id as typeof filter)}
             className={`min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              filter === t.id ? 'bg-[#0F0F12] text-white' : 'text-[#6B7280] hover:text-[#0F0F12]'
+              filter === t.id ? 'bg-[#0B0B0D] text-white' : 'text-[#777982] hover:text-[#0B0B0D]'
             }`}
           >
             {t.label}
@@ -206,119 +211,124 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
 
       {/* Side-by-side Comparison Matrix */}
       {comparedQuotes.length >= 2 && (
-        <div className="festiva-card rounded-2xl border-[#D90479]/30 p-5 overflow-x-auto">
-          <div className="flex items-center justify-between pb-3 border-b border-[#E5E7EB]">
-            <h2 className="font-display text-lg font-bold text-[#0F0F12] flex items-center gap-2">
-              <ArrowRightLeft className="h-4 w-4 text-[#D90479]" />
+        <FestivaCard padding="md" className="rounded-2xl border-[#E50078]/35 overflow-x-auto">
+          <div className="flex items-center justify-between pb-3 border-b border-[#D9DADF]">
+            <h2 className="font-display text-lg font-bold text-[#0B0B0D] flex items-center gap-2">
+              <ArrowRightLeft className="h-4 w-4 text-[#E50078]" />
               Comparando opciones ({comparedQuotes.length})
             </h2>
             <button
               type="button"
               onClick={() => setCompareIds([])}
-              className="text-xs font-semibold text-[#6B7280] hover:text-[#0F0F12]"
+              className="text-xs font-semibold text-[#777982] hover:text-[#0B0B0D]"
             >
               Dejar de comparar
             </button>
           </div>
           <table className="mt-3 w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-[#E5E7EB] text-[#6B7280]">
+              <tr className="border-b border-[#D9DADF] text-[#777982]">
                 <th className="py-2 pr-4 font-semibold">Concepto</th>
                 {comparedQuotes.map((cq) => (
-                  <th key={cq.id} className="py-2 px-3 font-bold text-[#0F0F12]">{cq.providerName}</th>
+                  <th key={cq.id} className="py-2 px-3 font-bold text-[#0B0B0D]">{cq.providerName}</th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E5E7EB]">
+            <tbody className="divide-y divide-[#D9DADF]">
               <tr>
-                <td className="py-2.5 pr-4 text-[#6B7280]">Categoría</td>
+                <td className="py-2.5 pr-4 text-[#777982]">Categoría</td>
                 {comparedQuotes.map((cq) => (
-                  <td key={cq.id} className="py-2.5 px-3 text-[#0F0F12]">{cq.serviceCategory || 'Servicio'}</td>
+                  <td key={cq.id} className="py-2.5 px-3 text-[#0B0B0D]">{cq.serviceCategory || 'Servicio'}</td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2.5 pr-4 text-[#6B7280]">Monto cotizado</td>
+                <td className="py-2.5 pr-4 text-[#777982]">Monto cotizado</td>
                 {comparedQuotes.map((cq) => (
-                  <td key={cq.id} className="py-2.5 px-3 font-mono font-bold text-[#D90479] tabular-nums">
+                  <td key={cq.id} className="py-2.5 px-3 font-mono font-bold text-[#E50078] tabular-nums">
                     {typeof cq.proposedAmount === 'number' ? formatMXN(cq.proposedAmount) : 'Pendiente'}
                   </td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2.5 pr-4 text-[#6B7280]">Anticipo solicitado</td>
+                <td className="py-2.5 pr-4 text-[#777982]">Anticipo solicitado</td>
                 {comparedQuotes.map((cq) => (
-                  <td key={cq.id} className="py-2.5 px-3 font-mono tabular-nums text-[#0F0F12]">
+                  <td key={cq.id} className="py-2.5 px-3 font-mono tabular-nums text-[#0B0B0D]">
                     {typeof cq.depositRequired === 'number' ? formatMXN(cq.depositRequired) : '—'}
                   </td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2.5 pr-4 text-[#6B7280]">Vigencia</td>
+                <td className="py-2.5 pr-4 text-[#777982]">Vigencia</td>
                 {comparedQuotes.map((cq) => (
-                  <td key={cq.id} className="py-2.5 px-3 text-[#0F0F12]">{cq.validUntil ? formatDateEs(cq.validUntil) : '—'}</td>
+                  <td key={cq.id} className="py-2.5 px-3 text-[#0B0B0D]">{cq.validUntil ? formatDateEs(cq.validUntil) : '—'}</td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2.5 pr-4 text-[#6B7280]">Detalle</td>
+                <td className="py-2.5 pr-4 text-[#777982]">Detalle</td>
                 {comparedQuotes.map((cq) => (
-                  <td key={cq.id} className="py-2.5 px-3 max-w-xs text-[#6B7280]">{cq.proposalDetails || cq.requestNotes}</td>
+                  <td key={cq.id} className="py-2.5 px-3 max-w-xs text-[#777982]">{cq.proposalDetails || cq.requestNotes}</td>
                 ))}
               </tr>
             </tbody>
           </table>
-        </div>
+        </FestivaCard>
       )}
 
       {/* Quotes List */}
       {filteredQuotes.length === 0 ? (
-        <div className="festiva-card rounded-2xl p-10 text-center">
-          <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FDF2F8] text-[#D90479]">
+        <FestivaCard padding="lg" className="rounded-2xl text-center">
+          <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FDF0F6] text-[#E50078]">
             <FileText className="h-6 w-6" />
           </div>
-          <h3 className="mt-3 text-base font-bold text-[#0F0F12]">Todavía no hay solicitudes aquí</h3>
-          <p className="mt-1 text-xs text-[#6B7280]">
+          <h3 className="mt-3 text-base font-bold text-[#0B0B0D]">Todavía no hay solicitudes aquí</h3>
+          <p className="mt-1 text-xs text-[#777982]">
             Entra a Explorar para pedir precios reales a proveedores.
           </p>
-        </div>
+        </FestivaCard>
       ) : (
         <div className="space-y-4">
           {filteredQuotes.map((q) => (
             <article key={q.id} className="festiva-card rounded-2xl p-5 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
-                  <p className="text-xs font-medium text-[#6B7280]">
-                    {q.eventName} · {q.serviceCategory || 'Servicio'} · {QUOTE_STATUS_LABEL[q.status]}
-                  </p>
-                  <h3 className="mt-1 text-lg font-bold text-[#0F0F12]">{q.providerName}</h3>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-xs font-medium text-[#777982]">
+                      {q.eventName} · {q.serviceCategory || 'Servicio'}
+                    </p>
+                    <FestivaStatusBadge tone={QUOTE_STATUS_TONE[q.status]}>
+                      {QUOTE_STATUS_LABEL[q.status]}
+                    </FestivaStatusBadge>
+                  </div>
+                  <h3 className="mt-1 text-lg font-bold text-[#0B0B0D]">{q.providerName}</h3>
                 </div>
                 <div className="text-right">
                   {typeof q.proposedAmount === 'number' ? (
                     <>
-                      <p className="font-mono text-xl font-bold text-[#D90479] tabular-nums">
+                      <p className="font-mono text-xl font-bold text-[#E50078] tabular-nums">
                         {formatMXN(q.proposedAmount)}
                       </p>
                       {typeof q.depositRequired === 'number' && (
-                        <p className="text-xs text-[#6B7280] font-mono tabular-nums">
+                        <p className="text-xs text-[#777982] font-mono tabular-nums">
                           Anticipo: {formatMXN(q.depositRequired)}
                         </p>
                       )}
                     </>
                   ) : (
-                    <span className="text-xs font-semibold text-amber-700">Esperando respuesta</span>
+                    <FestivaStatusBadge tone="warning">Esperando respuesta</FestivaStatusBadge>
                   )}
                 </div>
               </div>
 
-              <p className="text-xs text-[#6B7280]">
-                <strong className="text-[#0F0F12]">Lo que pediste:</strong> {q.requestNotes}
+              <p className="text-xs text-[#777982]">
+                <strong className="text-[#0B0B0D]">Lo que pediste:</strong> {q.requestNotes}
               </p>
 
               {q.proposalDetails && (
-                <div className="rounded-xl border border-[#E5E7EB] bg-[#F5F5F7] p-3.5 text-xs">
-                  <p className="font-bold text-[#0F0F12]">Lo que te ofrece:</p>
-                  <p className="mt-1 text-[#6B7280]">{q.proposalDetails}</p>
+                <div className="rounded-xl border border-[#D9DADF] bg-[#F2F3F6] p-3.5 text-xs">
+                  <p className="font-bold text-[#0B0B0D]">Lo que te ofrece:</p>
+                  <p className="mt-1 text-[#777982]">{q.proposalDetails}</p>
                   {q.validUntil && (
-                    <p className="mt-1 text-[11px] text-[#6B7280]">Válido hasta: {formatDateEs(q.validUntil)}</p>
+                    <p className="mt-1 text-[11px] text-[#777982]">Válido hasta: {formatDateEs(q.validUntil)}</p>
                   )}
                 </div>
               )}
@@ -330,8 +340,8 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
                     onClick={() => toggleCompare(q.id)}
                     className={`min-h-[40px] rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
                       compareIds.includes(q.id)
-                        ? 'border-[#D90479] bg-[#FDF2F8] text-[#0F0F12]'
-                        : 'border-[#E5E7EB] bg-white text-[#0F0F12] hover:bg-[#F5F5F7]'
+                        ? 'border-[#E50078] bg-[#FDF0F6] text-[#0B0B0D]'
+                        : 'border-[#D9DADF] bg-white text-[#0B0B0D] hover:bg-[#F2F3F6]'
                     }`}
                   >
                     {compareIds.includes(q.id) ? 'En comparador' : 'Comparar'}
@@ -339,79 +349,55 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
                 )}
 
                 {q.status === 'requested' && (
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateQuoteStatus(q, 'cancelled')}
-                    className="min-h-[40px] rounded-xl border border-red-200 px-3.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
-                  >
+                  <FestivaButton variant="danger" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'cancelled')}>
                     Cancelar
-                  </button>
+                  </FestivaButton>
                 )}
 
                 {q.status === 'quoted' && (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateQuoteStatus(q, 'hired')}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#D90479] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#B80366]"
-                    >
+                    <FestivaButton variant="primary" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'hired')}>
                       <Briefcase className="h-3.5 w-3.5" />
                       Elegir y contratar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateQuoteStatus(q, 'accepted')}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#0F0F12] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#0F0F12] hover:bg-[#F5F5F7]"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5 text-[#D90479]" />
+                    </FestivaButton>
+                    <FestivaButton variant="secondary" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'accepted')}>
+                      <CheckCircle2 className="h-3.5 w-3.5 text-[#E50078]" />
                       Me gusta esta opción
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateQuoteStatus(q, 'rejected')}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-red-200 px-3.5 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
-                    >
+                    </FestivaButton>
+                    <FestivaButton variant="danger" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'rejected')}>
                       <XCircle className="h-3.5 w-3.5" />
                       Descartar
-                    </button>
+                    </FestivaButton>
                   </>
                 )}
 
                 {q.status === 'accepted' && (
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateQuoteStatus(q, 'hired')}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#D90479] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#B80366]"
-                  >
+                  <FestivaButton variant="primary" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'hired')}>
                     <Briefcase className="h-3.5 w-3.5" />
                     Confirmar contratación
-                  </button>
+                  </FestivaButton>
                 )}
 
                 {q.status === 'hired' && (() => {
                   const linkedContract = contracts.find((c) => c.quoteId === q.id);
                   if (linkedContract) {
                     return (
-                      <button
-                        type="button"
-                        onClick={() => onOpenContracts?.(linkedContract.id)}
-                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#0F0F12] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#27272F]"
-                      >
-                        <FileCheck2 className="h-3.5 w-3.5 text-[#D90479]" />
+                      <FestivaButton variant="dark" size="sm" onClick={() => onOpenContracts?.(linkedContract.id)}>
+                        <FileCheck2 className="h-3.5 w-3.5 text-[#E50078]" />
                         Ver contrato · {linkedContract.folio} ({CONTRACT_STATUS_LABELS[linkedContract.status]})
-                      </button>
+                      </FestivaButton>
                     );
                   }
                   return (
-                    <button
-                      type="button"
+                    <FestivaButton
+                      variant="secondary"
+                      size="sm"
                       disabled={generatingContractForId === q.id}
                       onClick={() => handleGenerateMissingContract(q)}
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border-[1.5px] border-[#0F0F12] bg-white px-4 py-1.5 text-xs font-semibold text-[#0F0F12] hover:bg-[#F5F5F7] disabled:opacity-60"
                     >
-                      <FileCheck2 className="h-3.5 w-3.5 text-[#D90479]" />
+                      <FileCheck2 className="h-3.5 w-3.5 text-[#E50078]" />
                       {generatingContractForId === q.id ? 'Generando contrato...' : 'Generar contrato PDF'}
-                    </button>
+                    </FestivaButton>
                   );
                 })()}
               </div>

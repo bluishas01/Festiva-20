@@ -164,7 +164,7 @@ service cloud.firestore {
         && (!('addressArea' in data) || isStr(data.addressArea, 0, 160))
         && data.priceFrom is number && data.priceFrom >= 0 && data.priceFrom <= 10000000
         && data.currency == 'MXN'
-        && (!('coverImage' in data) || isStr(data.coverImage, 0, 500))
+        && (!('coverImage' in data) || isStr(data.coverImage, 0, 200000))
         && (!('services' in data) || (data.services is list && data.services.size() <= 20 && (data.services.size() == 0 || data.services[0] is string)))
         && (!('packages' in data) || (data.packages is list && data.packages.size() <= 12 && (data.packages.size() == 0 || data.packages[0] is map)))
         && (!('blockedDates' in data) || (data.blockedDates is list && data.blockedDates.size() <= 180 && (data.blockedDates.size() == 0 || data.blockedDates[0] is string)))
@@ -191,6 +191,65 @@ service cloud.firestore {
         && isStr(data.comment, 3, 600)
         && data.moderationStatus in ['visible', 'hidden']
         && data.createdAt is timestamp;
+    }
+
+    function isValidProviderPhoto(data) {
+      return data.keys().hasAll(['providerId', 'ownerId', 'title', 'imageUrl', 'moderationStatus', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['providerId', 'ownerId', 'categoryId', 'title', 'description', 'price', 'imageUrl', 'moderationStatus', 'createdAt', 'updatedAt'])
+        && isValidId(data.providerId)
+        && isValidId(data.ownerId)
+        && (!('categoryId' in data) || isStr(data.categoryId, 2, 60))
+        && isStr(data.title, 1, 120)
+        && (!('description' in data) || isStr(data.description, 0, 400))
+        && (!('price' in data) || (data.price is number && data.price >= 0 && data.price <= 10000000))
+        && isStr(data.imageUrl, 10, 200000)
+        && data.moderationStatus in ['visible', 'hidden']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProviderListing(data) {
+      return data.keys().hasAll([
+          'listingId', 'providerId', 'ownerId', 'providerName', 'providerApproved', 'providerVerified',
+          'title', 'description', 'category', 'subcategory', 'images', 'pricingType', 'price',
+          'billingUnit', 'currency', 'location', 'state', 'serviceAreas', 'eventTypes',
+          'availability', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'listingId', 'providerId', 'ownerId', 'providerName', 'providerApproved', 'providerVerified',
+          'title', 'description', 'category', 'subcategory', 'keywords', 'images', 'storagePaths',
+          'pricingType', 'price', 'billingUnit', 'currency', 'location', 'state', 'serviceAreas',
+          'eventTypes', 'availability', 'availabilityNotes', 'contractConditions', 'status',
+          'rejectionReason', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.listingId)
+        && isValidId(data.providerId)
+        && isValidId(data.ownerId)
+        && isStr(data.providerName, 2, 120)
+        && data.providerApproved is bool
+        && data.providerVerified is bool
+        && isStr(data.title, 2, 140)
+        && isStr(data.description, 10, 2000)
+        && isStr(data.category, 2, 60)
+        && isStr(data.subcategory, 0, 80)
+        && (!('keywords' in data) || (data.keywords is list && data.keywords.size() <= 15 && (data.keywords.size() == 0 || isStr(data.keywords[0], 1, 60))))
+        && data.images is list && data.images.size() >= 0 && data.images.size() <= 6 && (data.images.size() == 0 || isStr(data.images[0], 10, 200000))
+        && (!('storagePaths' in data) || (data.storagePaths is list && data.storagePaths.size() <= 6 && (data.storagePaths.size() == 0 || isStr(data.storagePaths[0], 1, 300))))
+        && data.pricingType in ['fixed', 'from', 'custom_quote']
+        && data.price is number && data.price >= 0 && data.price <= 10000000
+        && data.billingUnit in ['evento', 'persona', 'hora', 'pieza', 'paquete', 'dia']
+        && data.currency == 'MXN'
+        && isStr(data.location, 2, 80)
+        && isStr(data.state, 2, 80)
+        && data.serviceAreas is list && data.serviceAreas.size() >= 1 && data.serviceAreas.size() <= 20 && isStr(data.serviceAreas[0], 2, 80)
+        && data.eventTypes is list && data.eventTypes.size() >= 1 && data.eventTypes.size() <= 15 && isStr(data.eventTypes[0], 2, 60)
+        && data.availability in ['available', 'limited', 'by_appointment', 'unavailable']
+        && (!('availabilityNotes' in data) || isStr(data.availabilityNotes, 0, 400))
+        && (!('contractConditions' in data) || isStr(data.contractConditions, 0, 1500))
+        && (!('rejectionReason' in data) || isStr(data.rejectionReason, 0, 400))
+        && data.status in ['draft', 'pending', 'published', 'paused', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     function isValidQuote(data) {
@@ -704,6 +763,118 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['moderationStatus']);
         allow delete: if isValidId(providerId) && isValidId(reviewId) && isVerifiedUser() && (existing().authorId == request.auth.uid || isAdmin());
       }
+
+      match /photos/{photoId} {
+        allow get: if isValidId(providerId) && isValidId(photoId) && (existing().moderationStatus == 'visible' || (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin())));
+        allow list: if existing().moderationStatus == 'visible' || (isSignedIn() && (existing().ownerId == request.auth.uid || isBootstrappedAdmin()));
+        allow create: if isVerifiedUser()
+          && isValidId(providerId) && isValidId(photoId)
+          && isValidProviderPhoto(incoming())
+          && incoming().providerId == providerId
+          && incoming().ownerId == request.auth.uid
+          && incoming().moderationStatus == 'visible'
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/providers/$(providerId))
+          && get(/databases/$(database)/documents/providers/$(providerId)).data.ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/providers/$(providerId)).data.approvalStatus != 'suspended'
+          && get(/databases/$(database)/documents/providers/$(providerId)).data.approvalStatus != 'rejected';
+        allow update: if isVerifiedUser()
+          && isValidId(providerId) && isValidId(photoId)
+          && isValidProviderPhoto(incoming())
+          && incoming().providerId == existing().providerId
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            isAdmin() || (
+              existing().ownerId == request.auth.uid
+              && get(/databases/$(database)/documents/providers/$(providerId)).data.approvalStatus != 'suspended'
+              && incoming().moderationStatus == existing().moderationStatus
+              && incoming().diff(existing()).affectedKeys().hasOnly(['categoryId', 'title', 'description', 'price', 'imageUrl', 'updatedAt'])
+            )
+          );
+        allow delete: if isValidId(providerId) && isValidId(photoId) && isVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
+      }
+    }
+
+    // 4B. Provider Dynamic Product & Service Listings
+    match /providerListings/{listingId} {
+      allow get: if isValidId(listingId) && (
+        (existing().status == 'published' && existing().providerApproved == true) ||
+        (isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin()))
+      );
+      allow list: if (existing().status == 'published' && existing().providerApproved == true)
+        || (isSignedIn() && (existing().ownerId == request.auth.uid || isBootstrappedAdmin()));
+      allow create: if isVerifiedUser()
+        && isValidId(listingId)
+        && isValidProviderListing(incoming())
+        && incoming().listingId == listingId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/providers/$(incoming().providerId))
+        && (
+          isAdmin() || (
+            incoming().ownerId == request.auth.uid
+            && get(/databases/$(database)/documents/providers/$(incoming().providerId)).data.ownerId == request.auth.uid
+            && get(/databases/$(database)/documents/providers/$(incoming().providerId)).data.approvalStatus != 'suspended'
+            && get(/databases/$(database)/documents/providers/$(incoming().providerId)).data.approvalStatus != 'rejected'
+            && incoming().status != 'rejected'
+            && (
+              (
+                get(/databases/$(database)/documents/providers/$(incoming().providerId)).data.approvalStatus == 'approved'
+                && incoming().status in ['draft', 'pending', 'published', 'paused']
+                && incoming().providerApproved == true
+                && incoming().providerVerified == true
+              ) || (
+                get(/databases/$(database)/documents/providers/$(incoming().providerId)).data.approvalStatus == 'pending'
+                && incoming().status in ['draft', 'pending']
+                && incoming().providerApproved == false
+                && incoming().providerVerified == false
+              )
+            )
+          )
+        );
+      allow update: if isVerifiedUser()
+        && isValidId(listingId)
+        && isValidProviderListing(incoming())
+        && incoming().listingId == existing().listingId
+        && incoming().providerId == existing().providerId
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid
+            && exists(/databases/$(database)/documents/providers/$(existing().providerId))
+            && get(/databases/$(database)/documents/providers/$(existing().providerId)).data.ownerId == request.auth.uid
+            && get(/databases/$(database)/documents/providers/$(existing().providerId)).data.approvalStatus != 'suspended'
+            && get(/databases/$(database)/documents/providers/$(existing().providerId)).data.approvalStatus != 'rejected'
+            && incoming().status != 'rejected'
+            && !(existing().status == 'rejected' && incoming().status == 'published')
+            && (
+              (
+                get(/databases/$(database)/documents/providers/$(existing().providerId)).data.approvalStatus == 'approved'
+                && incoming().status in ['draft', 'pending', 'published', 'paused']
+                && incoming().providerApproved == true
+                && incoming().providerVerified == true
+              ) || (
+                get(/databases/$(database)/documents/providers/$(existing().providerId)).data.approvalStatus == 'pending'
+                && incoming().status in ['draft', 'pending', 'paused']
+                && incoming().providerApproved == false
+                && incoming().providerVerified == false
+              )
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'providerName', 'providerApproved', 'providerVerified',
+              'title', 'description', 'category', 'subcategory', 'keywords',
+              'images', 'storagePaths', 'pricingType', 'price', 'billingUnit',
+              'location', 'state', 'serviceAreas', 'eventTypes',
+              'availability', 'availabilityNotes', 'contractConditions', 'status', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(listingId) && isVerifiedUser() && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // 5. Quotes & Hiring

@@ -144,7 +144,7 @@
         "addressArea": { "type": "string", "maxLength": 160 },
         "priceFrom": { "type": "number" },
         "currency": { "type": "string", "enum": ["MXN"] },
-        "coverImage": { "type": "string", "maxLength": 500 },
+        "coverImage": { "type": "string", "maxLength": 200000 },
         "services": { "type": "array" },
         "packages": { "type": "array" },
         "blockedDates": { "type": "array" },
@@ -176,6 +176,65 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["providerId", "authorId", "authorName", "rating", "comment", "moderationStatus", "createdAt"]
+    },
+    "ProviderPhoto": {
+      "title": "ProviderPhoto",
+      "description": "Fotografía de producto o servicio ofrecido por un proveedor en FESTIVA.",
+      "type": "object",
+      "properties": {
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoryId": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "price": { "type": "number" },
+        "imageUrl": { "type": "string", "minLength": 10, "maxLength": 200000 },
+        "moderationStatus": { "type": "string", "enum": ["visible", "hidden"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["providerId", "ownerId", "title", "imageUrl", "moderationStatus", "createdAt", "updatedAt"]
+    },
+    "ProviderListing": {
+      "title": "ProviderListing",
+      "description": "Publicación de producto o servicio ofrecido por un proveedor en el catálogo dinámico de FESTIVA.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "providerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "providerApproved": { "type": "boolean" },
+        "providerVerified": { "type": "boolean" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "description": { "type": "string", "minLength": 10, "maxLength": 2000 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "subcategory": { "type": "string", "maxLength": 80 },
+        "keywords": { "type": "array" },
+        "images": { "type": "array" },
+        "storagePaths": { "type": "array" },
+        "pricingType": { "type": "string", "enum": ["fixed", "from", "custom_quote"] },
+        "price": { "type": "number" },
+        "billingUnit": { "type": "string", "enum": ["evento", "persona", "hora", "pieza", "paquete", "dia"] },
+        "currency": { "type": "string", "enum": ["MXN"] },
+        "location": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "state": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "serviceAreas": { "type": "array" },
+        "eventTypes": { "type": "array" },
+        "availability": { "type": "string", "enum": ["available", "limited", "by_appointment", "unavailable"] },
+        "availabilityNotes": { "type": "string", "maxLength": 400 },
+        "contractConditions": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["draft", "pending", "published", "paused", "rejected"] },
+        "rejectionReason": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "listingId", "providerId", "ownerId", "providerName", "providerApproved", "providerVerified",
+        "title", "description", "category", "subcategory", "images", "pricingType", "price",
+        "billingUnit", "currency", "location", "state", "serviceAreas", "eventTypes",
+        "availability", "status", "createdAt", "updatedAt"
+      ]
     },
     "Quote": {
       "title": "Quote",
@@ -523,6 +582,14 @@
     "/providers/{providerId}/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/ProviderReview" },
       "description": "Reseñas moderadas de proveedores."
+    },
+    "/providers/{providerId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/ProviderPhoto" },
+      "description": "Fotografías de productos y servicios ofrecidos por cada proveedor."
+    },
+    "/providerListings/{listingId}": {
+      "schema": { "$ref": "#/entities/ProviderListing" },
+      "description": "Catálogo dinámico de productos y servicios publicados por proveedores en FESTIVA."
     },
     "/quotes/{quoteId}": {
       "schema": { "$ref": "#/entities/Quote" },

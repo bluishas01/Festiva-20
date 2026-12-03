@@ -188,6 +188,11 @@ export interface EventTable {
   updatedAt?: unknown;
 }
 
+export type ListingPricingType = 'fixed' | 'from' | 'custom_quote';
+export type ListingBillingUnit = 'evento' | 'persona' | 'hora' | 'pieza' | 'paquete' | 'dia';
+export type ListingAvailability = 'available' | 'limited' | 'by_appointment' | 'unavailable';
+export type ListingStatus = 'draft' | 'pending' | 'published' | 'paused' | 'rejected';
+
 export interface ProviderPackage {
   name: string;
   price: number;
@@ -232,6 +237,52 @@ export interface ProviderReview {
   comment: string;
   moderationStatus: 'visible' | 'hidden';
   createdAt?: unknown;
+}
+
+export interface ProviderPhoto {
+  id: string;
+  providerId: string;
+  ownerId: string;
+  categoryId?: string;
+  title: string;
+  description?: string;
+  price?: number;
+  imageUrl: string;
+  moderationStatus: 'visible' | 'hidden';
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface ProviderListing {
+  id: string;
+  listingId: string;
+  providerId: string;
+  ownerId: string;
+  providerName: string;
+  providerApproved: boolean;
+  providerVerified: boolean;
+  title: string;
+  description: string;
+  category: string;
+  subcategory: string;
+  keywords?: string[];
+  images: string[];
+  storagePaths?: string[];
+  pricingType: ListingPricingType;
+  price: number;
+  billingUnit: ListingBillingUnit;
+  currency: 'MXN';
+  location: string;
+  state: string;
+  serviceAreas: string[];
+  eventTypes: string[];
+  availability: ListingAvailability;
+  availabilityNotes?: string;
+  contractConditions?: string;
+  status: ListingStatus;
+  rejectionReason?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export interface Quote {
@@ -742,4 +793,18 @@ export function formatDateEs(dateStr?: string): string {
 
 export function getCategoryName(categoryId: string, categories: MarketplaceCategory[] = DEFAULT_MARKETPLACE_CATEGORIES): string {
   return categories.find((c) => c.slug === categoryId || c.id === categoryId)?.name || categoryId;
+}
+
+export function mergeMarketplaceCategories(remoteCategories: MarketplaceCategory[] = []): MarketplaceCategory[] {
+  const bySlug = new Map<string, MarketplaceCategory>();
+  for (const def of DEFAULT_MARKETPLACE_CATEGORIES) {
+    bySlug.set(def.slug, def);
+  }
+  for (const remote of remoteCategories) {
+    const key = remote.slug || remote.id;
+    if (key) {
+      bySlug.set(key, { ...remote, slug: key, id: remote.id || key });
+    }
+  }
+  return Array.from(bySlug.values()).sort((a, b) => a.order - b.order);
 }

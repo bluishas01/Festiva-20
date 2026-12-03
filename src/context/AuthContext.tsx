@@ -19,7 +19,7 @@ interface AuthContextValue {
   profile: UserProfile | null;
   loading: boolean;
   isAdminServerVerified: boolean;
-  signInWithGoogle: () => Promise<void>;
+  signInWithGoogle: (options?: { accountType?: AccountType; city?: string }) => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   registerWithEmail: (params: {
     displayName: string;
@@ -57,8 +57,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (snap.exists()) {
         setProfile(snap.data() as UserProfile);
       } else {
-        const pendingCity = sessionStorage.getItem('festiva_pending_city') || 'Acámbaro';
-        const pendingType = (sessionStorage.getItem('festiva_pending_accountType') as AccountType | null) || 'client';
+        const pendingCity =
+          sessionStorage.getItem('festiva_pending_city') ||
+          localStorage.getItem('festiva_pending_city') ||
+          'Acámbaro';
+        const pendingType =
+          ((sessionStorage.getItem('festiva_pending_accountType') ||
+            localStorage.getItem('festiva_pending_accountType')) as AccountType | null) || 'client';
         const newProfile: Record<string, unknown> = {
           uid: firebaseUser.uid,
           displayName: (firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Usuario').slice(0, 100),
@@ -74,6 +79,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         await setDoc(userRef, newProfile);
         sessionStorage.removeItem('festiva_pending_city');
         sessionStorage.removeItem('festiva_pending_accountType');
+        localStorage.removeItem('festiva_pending_city');
+        localStorage.removeItem('festiva_pending_accountType');
         const createdSnap = await getDoc(userRef);
         if (createdSnap.exists()) {
           setProfile(createdSnap.data() as UserProfile);
@@ -118,7 +125,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => unsubscribe();
   }, [syncUserProfile, verifyAdminOnServer]);
 
-  const signInWithGoogle = async () => {
+  const signInWithGoogle = async (options?: { accountType?: AccountType; city?: string }) => {
+    if (options?.accountType) {
+      sessionStorage.setItem('festiva_pending_accountType', options.accountType);
+      localStorage.setItem('festiva_pending_accountType', options.accountType);
+    }
+    if (options?.city) {
+      sessionStorage.setItem('festiva_pending_city', options.city);
+      localStorage.setItem('festiva_pending_city', options.city);
+    }
     await signInWithPopup(auth, googleProvider);
   };
 
@@ -133,8 +148,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     accountType: AccountType;
     city: string;
   }) => {
-    sessionStorage.setItem('festiva_pending_city', params.city || 'Acámbaro');
+    const cleanCity = params.city || 'Acámbaro';
+    sessionStorage.setItem('festiva_pending_city', cleanCity);
     sessionStorage.setItem('festiva_pending_accountType', params.accountType);
+    localStorage.setItem('festiva_pending_city', cleanCity);
+    localStorage.setItem('festiva_pending_accountType', params.accountType);
     const cred = await createUserWithEmailAndPassword(auth, params.email.trim(), params.password);
     await updateProfile(cred.user, { displayName: params.displayName.trim() });
     await sendEmailVerification(cred.user);
@@ -154,8 +172,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!auth.currentUser) return false;
     await auth.currentUser.reload();
     const refreshed = auth.currentUser;
-    setUser({ ...refreshed } as User);
     if (refreshed.emailVerified) {
+      setUser(refreshed);
       await syncUserProfile(refreshed);
       await verifyAdminOnServer(refreshed);
       return true;
