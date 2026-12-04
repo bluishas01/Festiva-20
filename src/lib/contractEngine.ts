@@ -1,6 +1,6 @@
 import type { CancellationSplitResult, ContractStatus } from '../types/festiva.ts';
 
-export const FESTIVA_COMMISSION_RATE = 0.07;
+export const FESTIVA_COMMISSION_RATE = 0.10;
 
 export const CONTRACT_STATUS_LABELS: Record<ContractStatus, string> = {
   draft: 'Borrador',
@@ -14,11 +14,11 @@ export const CONTRACT_STATUS_LABELS: Record<ContractStatus, string> = {
 };
 
 export const ACTIVE_CANCELLATION_POLICY_SUMMARY = [
-  'POLÍTICA ACTIVA DE CANCELACIÓN Y MODELO DIVIDIDO FESTIVA (COMISIÓN COMERCIAL DEL 7%):',
+  'POLÍTICA ACTIVA DE CANCELACIÓN Y MODELO DIVIDIDO FESTIVA (COMISIÓN COMERCIAL DEL 10%):',
   '1. Cancelación atribuible al Proveedor: Reembolso del 100% del monto cubierto al Cliente; $0.00 MXN para Proveedor y $0.00 MXN de cargo al Cliente.',
-  '2. Cancelación por el Cliente con 30 días naturales o más de anticipación: Se retiene el 20% del monto cubierto (reembolso del 80% al Cliente). Del cargo retenido, la plataforma FESTIVA percibe el 7% y el 93% corresponde al Proveedor.',
-  '3. Cancelación por el Cliente entre 15 y 29 días naturales antes del evento: Se retiene el 50% del monto cubierto (reembolso del 50% al Cliente). Del cargo retenido, el 7% corresponde a FESTIVA y el 93% al Proveedor.',
-  '4. Cancelación por el Cliente con menos de 15 días naturales antes del evento: Se retiene el 100% del monto cubierto (0% reembolso al Cliente). Del cargo retenido, el 7% corresponde a FESTIVA y el 93% al Proveedor.',
+  '2. Cancelación por el Cliente con 30 días naturales o más de anticipación: Se retiene el 20% del monto cubierto (reembolso del 80% al Cliente). Del cargo retenido, la plataforma FESTIVA percibe el 10% y el 90% corresponde al Proveedor.',
+  '3. Cancelación por el Cliente entre 15 y 29 días naturales antes del evento: Se retiene el 50% del monto cubierto (reembolso del 50% al Cliente). Del cargo retenido, el 10% corresponde a FESTIVA y el 90% al Proveedor.',
+  '4. Cancelación por el Cliente con menos de 15 días naturales antes del evento: Se retiene el 100% del monto cubierto (0% reembolso al Cliente). Del cargo retenido, el 10% corresponde a FESTIVA y el 90% al Proveedor.',
   '5. Fuerza mayor acreditada o mutuo acuerdo documentado: Reembolso del 100% del monto cubierto al Cliente salvo convenio distinto formalizado en una nueva versión.',
 ].join('\n');
 
@@ -26,8 +26,8 @@ export const DEFAULT_TERMS_AND_OBLIGATIONS = [
   'OBLIGACIONES Y RESPONSABILIDADES DE LAS PARTES:',
   '1. El Proveedor se obliga a prestar el servicio contratado en la fecha, horario, ubicación y especificaciones descritas en este instrumento, garantizando calidad, puntualidad y personal suficiente.',
   '2. El Cliente se obliga a cubrir el precio total en pesos mexicanos (MXN) conforme al calendario de anticipo y saldo restante, así como a facilitar el acceso al recinto en los horarios acordados.',
-  '3. Condiciones de contratación: La comisión comercial de FESTIVA aplicable a la operación es del 7% (0.07). Este contrato no se considera formalizado hasta contar con la aceptación electrónica independiente de ambas partes sobre la misma versión.',
-  '4. Inmutabilidad y enmiendas: Ninguna parte podrá alterar unilateralmente el documento después de la primera aceptación. Cualquier ajuste de precio, fecha o alcance requiere emitir una nueva versión y recabar nuevamente la aceptación de ambas partes.',
+  '3. Condiciones de contratación: La comisión comercial de FESTIVA aplicable a la operación es del 10% (0.10). Este contrato no se considera formalizado hasta contar con la aceptación electrónica independiente de ambas partes sobre la misma versión.',
+  '4. Inmutabilidad y enmiendas: Ninguna parte podrá alterar unilateralmente el documento después de la primera aceptación. Cualquier ajuste de precio, fecha o alcance requires emitir una nueva versión y recabar nuevamente la aceptación de ambas partes.',
 ].join('\n');
 
 export const MEXICAN_LEGAL_COMPLIANCE_NOTICE = [

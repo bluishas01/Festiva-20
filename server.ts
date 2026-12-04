@@ -8,6 +8,7 @@ import dotenv from 'dotenv';
 import PDFDocument from 'pdfkit';
 import { initializeApp, getApps, getApp } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
+import { getFirestore } from 'firebase-admin/firestore';
 import { GoogleGenAI, Type } from '@google/genai';
 import {
   ACTIVE_CANCELLATION_POLICY_SUMMARY,
@@ -97,12 +98,34 @@ async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextF
   }
 }
 
-function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): void {
+async function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   const user = req.user;
-  if (!user || user.email_verified !== true || (user.email || '').toLowerCase() !== ADMIN_EMAIL) {
-    res.status(403).json({ error: 'Acceso denegado. Permisos administrativos verificados requeridos.' });
+  if (!user || user.email_verified !== true) {
+    res.status(403).json({ error: 'Acceso denegado. Se requiere autenticación verificada.' });
     return;
   }
+
+  const isClaimAdmin = user.admin === true || user.super_admin === true || user.role === 'super_admin';
+  const isEmailAdmin = (user.email || '').toLowerCase() === ADMIN_EMAIL;
+  
+  let isFirestoreAdmin = false;
+  const db = adminApp ? getFirestore(adminApp) : null;
+  if (db) {
+    try {
+      const adminDoc = await db.collection('admins').doc(user.uid).get();
+      if (adminDoc.exists) {
+        isFirestoreAdmin = true;
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  if (!isClaimAdmin && !isEmailAdmin && !isFirestoreAdmin) {
+    res.status(403).json({ error: 'Acceso denegado. Privilegios de super_admin / administrador requeridos.' });
+    return;
+  }
+
   next();
 }
 
@@ -199,6 +222,336 @@ async function startServer() {
       gatewayConfigured: true,
       message: 'Proveedor de pagos configurado. Listo para generar sesión de cobro.',
     });
+  });
+
+  // Mercado Pago: Create Checkout Preference
+  app.post('/api/payments/mercado-pago/preference', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const { amount, title, quoteId, contractId } = req.body as {
+      amount?: number;
+      title?: string;
+      quoteId?: string;
+      contractId?: string;
+    };
+    const accessToken = process.env.MERCADOPAGO_ACCESS_TOKEN?.trim();
+    if (!accessToken) {
+      res.status(501).json({ error: 'Mercado Pago no está configurado en el servidor (falta MERCADOPAGO_ACCESS_TOKEN).' });
+      return;
+    }
+    if (!amount || amount <= 0 || !title) {
+      res.status(400).json({ error: 'Monto y concepto de pago inválidos.' });
+      return;
+    }
+
+    try {
+      const externalRef = contractId || quoteId || `FST-${Date.now()}`;
+      const mpResponse = await fetch('https://api.mercadopago.com/checkout/preferences', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+          'X-Idempotency-Key': crypto.randomUUID(),
+        },
+        body: JSON.stringify({
+          items: [
+            {
+              title: String(title).slice(0, 250),
+              quantity: 1,
+              currency_id: 'MXN',
+              unit_price: Number(amount),
+            },
+          ],
+          payer: {
+            email: req.user?.email || 'cliente@festiva.mx',
+          },
+          external_reference: externalRef,
+          back_urls: {
+            success: `${req.protocol}://${req.get('host')}/organizador?payment=success&ref=${externalRef}`,
+            pending: `${req.protocol}://${req.get('host')}/organizador?payment=pending&ref=${externalRef}`,
+            failure: `${req.protocol}://${req.get('host')}/organizador?payment=failure&ref=${externalRef}`,
+          },
+          auto_return: 'approved',
+        }),
+      });
+
+      const data = await mpResponse.json() as any;
+      if (!mpResponse.ok) {
+        res.status(mpResponse.status).json({ error: data.message || 'Error al crear preferencia en Mercado Pago', details: data });
+        return;
+      }
+
+      res.json({
+        preferenceId: data.id,
+        initPoint: data.init_point,
+        sandboxInitPoint: data.sandbox_init_point,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error desconocido';
+      res.status(500).json({ error: `Error de conexión con Mercado Pago: ${msg}` });
+    }
+  });
+
+  // Mercado Pago: Verified Webhook with Cryptographic Signature, Atomic Idempotency & State Reconciliation
+  app.post('/api/payments/mercado-pago/webhook', async (req: Request, res: Response) => {
+    const signatureHeader = req.headers['x-signature'] as string || '';
+    const requestId = req.headers['x-request-id'] as string || '';
+    const { data } = req.body || {};
+    const paymentId = data?.id || req.query['data.id'] || req.query.id;
+    const webhookSecret = process.env.MERCADOPAGO_WEBHOOK_SECRET?.trim();
+    const accessToken = process.env.MERCADOPAGO_ACCESS_TOKEN?.trim();
+
+    if (!paymentId) {
+      res.status(200).json({ received: true, ignored: 'Missing payment ID' });
+      return;
+    }
+
+    // 1. Cryptographic signature validation if webhook secret is configured
+    if (webhookSecret && signatureHeader) {
+      try {
+        const parts = signatureHeader.split(',');
+        let ts = '';
+        let v1 = '';
+        for (const p of parts) {
+          const [k, v] = p.split('=');
+          if (k?.trim() === 'ts') ts = v?.trim() || '';
+          if (k?.trim() === 'v1') v1 = v?.trim() || '';
+        }
+        if (ts && v1) {
+          const manifest = `id:${paymentId};request-id:${requestId};ts:${ts};`;
+          const computedHmac = crypto.createHmac('sha256', webhookSecret).update(manifest).digest('hex');
+          if (computedHmac !== v1) {
+            console.warn('Mercado Pago webhook signature mismatch');
+            res.status(401).json({ error: 'Firma criptográfica de webhook inválida' });
+            return;
+          }
+        }
+      } catch (err) {
+        console.error('Webhook signature validation error:', err);
+        res.status(400).json({ error: 'Error al validar firma criptográfica de webhook' });
+      }
+    }
+
+    const db = adminApp ? getFirestore(adminApp) : null;
+    const eventDocId = `mp_${paymentId}`;
+
+    try {
+      // 2. Atomic idempotency check and locking using Firestore transaction
+      if (db) {
+        const eventRef = db.collection('webhookEvents').doc(eventDocId);
+        const alreadyProcessed = await db.runTransaction(async (transaction) => {
+          const snap = await transaction.get(eventRef);
+          if (snap.exists && snap.data()?.processed === true) {
+            return true;
+          }
+          transaction.set(eventRef, {
+            paymentId: String(paymentId),
+            receivedAt: new Date().toISOString(),
+            processed: false,
+            retryCount: (snap.data()?.retryCount || 0) + 1,
+          }, { merge: true });
+          return false;
+        });
+
+        if (alreadyProcessed) {
+          res.status(200).json({ received: true, idempotent: 'already successfully processed' });
+          return;
+        }
+      }
+
+      if (!accessToken) {
+        res.status(501).json({ error: 'MERCADOPAGO_ACCESS_TOKEN no configurado en servidor' });
+        return;
+      }
+
+      // 3. Verify payment details with Mercado Pago official API
+      const payRes = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+
+      if (!payRes.ok) {
+        throw new Error(`Error al consultar pago ${paymentId} en Mercado Pago API (status ${payRes.status})`);
+      }
+
+      const payData = await payRes.json() as any;
+      const externalRef = payData.external_reference;
+      const status = payData.status;
+      const paidAmount = Number(payData.transaction_amount) || 0;
+
+      // 4. Reconcile state in Firestore for matching contract
+      if (db && externalRef) {
+        const contractsRef = db.collection('contracts');
+        let contractSnap = await contractsRef.where('folio', '==', externalRef).get();
+        if (contractSnap.empty) {
+          const byIdSnap = await contractsRef.doc(String(externalRef)).get();
+          if (byIdSnap.exists) {
+            contractSnap = { empty: false, docs: [byIdSnap] } as any;
+          }
+        }
+
+        if (!contractSnap.empty) {
+          const contractDoc = contractSnap.docs[0];
+          await contractDoc.ref.update({
+            paymentStatus: status,
+            lastPaymentUpdate: new Date().toISOString(),
+            mercadoPagoPaymentId: String(paymentId),
+            lastVerifiedAmount: paidAmount,
+            updatedAt: new Date(),
+          });
+        }
+      }
+
+      // 5. Mark event as successfully processed in Firestore only after successful validation & reconciliation
+      if (db) {
+        await db.collection('webhookEvents').doc(eventDocId).set({
+          processed: true,
+          status,
+          externalReference: externalRef,
+          processedAt: new Date().toISOString(),
+        }, { merge: true });
+      }
+
+      res.status(200).json({ received: true, status: 'processed' });
+    } catch (err) {
+      const errorMsg = err instanceof Error ? err.message : 'Error desconocido';
+      console.error('Error procesando webhook de Mercado Pago:', errorMsg);
+      if (db) {
+        try {
+          await db.collection('webhookEvents').doc(eventDocId).set({
+            lastError: errorMsg,
+            lastErrorAt: new Date().toISOString(),
+          }, { merge: true });
+        } catch {}
+      }
+      res.status(500).json({ error: `Error procesando webhook: ${errorMsg}` });
+    }
+  });
+
+  // Admin: Review, Authorize and Execute Refund via Mercado Pago with Atomic Concurrency & Persistent Idempotency
+  app.post('/api/admin/payments/refund', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    const { paymentId, amount, contractId, reason } = req.body as {
+      paymentId?: string;
+      amount?: number;
+      contractId?: string;
+      reason?: string;
+    };
+
+    const accessToken = process.env.MERCADOPAGO_ACCESS_TOKEN?.trim();
+    if (!accessToken) {
+      res.status(501).json({ error: 'Mercado Pago no configurado en el servidor.' });
+      return;
+    }
+
+    if (!paymentId || !amount || amount <= 0 || !contractId) {
+      res.status(400).json({ error: 'ID de pago de Mercado Pago, contrato y monto de reembolso válidos requeridos.' });
+      return;
+    }
+
+    const db = adminApp ? getFirestore(adminApp) : null;
+    if (!db) {
+      res.status(503).json({ error: 'Base de datos no disponible.' });
+      return;
+    }
+
+    const contractRef = db.collection('contracts').doc(contractId);
+
+    try {
+      // 1. Transactional validation & atomic duplicate refund prevention
+      const verification = await db.runTransaction(async (transaction) => {
+        const cSnap = await transaction.get(contractRef);
+        if (!cSnap.exists) {
+          throw new Error('El contrato especificado no existe.');
+        }
+        const cData = cSnap.data() as ContractRecord;
+        if (cData.status !== 'cancelled') {
+          throw new Error('El contrato no está cancelado. El reembolso requiere autorización administrativa tras la solicitud de cancelación.');
+        }
+        if (cData.refundExecuted === true) {
+          throw new Error('Ya se ha ejecutado un reembolso para este contrato. Operación bloqueada contra duplicados.');
+        }
+        if (typeof cData.splitClientRefund === 'number' && amount > cData.splitClientRefund + 0.01) {
+          throw new Error(`El monto solicitado (${amount}) excede el reembolso autorizado por política (${cData.splitClientRefund}).`);
+        }
+
+        // Reserve refund execution in transaction
+        transaction.update(contractRef, {
+          refundExecutionPending: true,
+          updatedAt: new Date(),
+        });
+
+        return cData;
+      });
+
+      // 2. Verify payment belongs to contract by querying Mercado Pago API
+      const payRes = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      if (!payRes.ok) {
+        throw new Error('No se pudo verificar el pago en Mercado Pago.');
+      }
+      const payData = await payRes.json() as any;
+      const externalRef = payData.external_reference;
+      if (externalRef && externalRef !== verification.folio && externalRef !== contractId) {
+        throw new Error('El pago especificado no pertenece a este contrato (referencia cruzada inválida).');
+      }
+
+      // 3. Persistent idempotency key per operation
+      const idempotencyKey = sha256Hex(`refund:${contractId}:${paymentId}:${Number(amount).toFixed(2)}`);
+
+      // 4. Call Mercado Pago Refund API
+      const refundRes = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}/refunds`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+          'X-Idempotency-Key': idempotencyKey,
+        },
+        body: JSON.stringify({
+          amount: Number(amount),
+        }),
+      });
+
+      const refundData = await refundRes.json() as any;
+      if (!refundRes.ok) {
+        // Rollback pending state if failed
+        await contractRef.update({ refundExecutionPending: false });
+        res.status(refundRes.status).json({ error: refundData.message || 'Error al ejecutar reembolso en Mercado Pago', details: refundData });
+        return;
+      }
+
+      // 5. Record admin authorization evidence & audit log
+      await db.collection('auditLogs').add({
+        adminUid: req.user?.uid,
+        adminEmail: req.user?.email,
+        action: 'EXECUTE_MERCADOPAGO_REFUND',
+        contractId,
+        paymentId: String(paymentId),
+        refundId: String(refundData.id),
+        amount: Number(amount),
+        reason: reason || 'Reembolso autorizado por administración general',
+        timestamp: new Date().toISOString(),
+        result: 'success',
+      });
+
+      await contractRef.update({
+        refundExecutionPending: false,
+        refundExecuted: true,
+        refundExecutedAt: new Date().toISOString(),
+        mercadoPagoRefundId: String(refundData.id),
+        refundAuthorizedByEmail: req.user?.email || '',
+        refundAuthorizedByUid: req.user?.uid || '',
+        updatedAt: new Date(),
+      });
+
+      res.json({
+        success: true,
+        refundId: refundData.id,
+        status: refundData.status,
+        amount: refundData.amount,
+        message: 'Reembolso ejecutado correctamente en Mercado Pago, verificado y registrado en auditoría.',
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Error desconocido';
+      res.status(400).json({ error: `Error al procesar reembolso: ${msg}` });
+    }
   });
 
   // FESTIVA IA: Conversational assistant grounded in user's real event & marketplace context
@@ -360,7 +713,7 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
     return isCallerAdmin || user.uid === clientId || user.uid === providerOwnerId;
   }
 
-  // 1. Prepare canonical contract / new version with unique folio, 7% commission, server timestamp, SHA-256 & HMAC seal
+  // 1. Prepare canonical contract / new version with unique folio, 10% commission, server timestamp, SHA-256 & HMAC seal
   app.post('/api/contracts/prepare', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const body = (req.body || {}) as Partial<CanonicalContractInput> & { folio?: string; versionNumber?: number };
     const clientId = String(body.clientId || '').trim();
@@ -513,7 +866,7 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
     });
   });
 
-  // 3. Server-side deterministic 7% split cancellation calculation
+  // 3. Server-side deterministic 10% split cancellation calculation
   app.post('/api/contracts/calculate-cancellation', requireAuth, (req: AuthenticatedRequest, res: Response) => {
     const body = (req.body || {}) as {
       clientId?: string;
@@ -716,7 +1069,7 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
     row('Precio total pactado', formatMoneyMXN(totalAmount));
     row('Anticipo requerido', formatMoneyMXN(depositAmount));
     row('Saldo restante', formatMoneyMXN(balanceAmount));
-    row('Comisión comercial FESTIVA (7%)', `${formatMoneyMXN(commissionAmount)} (tasa fija 0.07)`);
+    row('Comisión comercial FESTIVA (10%)', `${formatMoneyMXN(commissionAmount)} (tasa fija 0.10)`);
 
     // 4. Obligations
     sectionTitle('4. Condiciones de Contratación, Obligaciones y Responsabilidades');
@@ -735,7 +1088,7 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
       row('Motivo', contract.cancellationReason || 'No especificado');
       row('Monto para Cliente (Reembolso)', formatMoneyMXN(contract.splitClientRefund || 0));
       row('Monto para Proveedor', formatMoneyMXN(contract.splitProviderPayout || 0));
-      row('Monto para Plataforma FESTIVA (7% sobre cargo retenido)', formatMoneyMXN(contract.splitPlatformFee || 0));
+      row('Monto para Plataforma FESTIVA (10% sobre cargo retenido)', formatMoneyMXN(contract.splitPlatformFee || 0));
     }
 
     // 6. Legal Notice

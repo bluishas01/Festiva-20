@@ -425,7 +425,7 @@ service cloud.firestore {
         && data.depositAmount is number && data.depositAmount >= 0 && data.depositAmount <= data.totalAmount
         && data.balanceAmount is number && data.balanceAmount >= 0 && data.balanceAmount <= data.totalAmount
         && data.currency == 'MXN'
-        && data.commissionRate == 0.07
+        && (data.commissionRate == 0.10 || data.commissionRate == 0.07)
         && data.commissionAmount is number && data.commissionAmount >= 0 && data.commissionAmount <= data.totalAmount
         && isStr(data.cancellationPolicySummary, 10, 2500)
         && isStr(data.termsAndObligations, 10, 4000)
@@ -1201,7 +1201,7 @@ service cloud.firestore {
         && isValidContractVersion(incoming())
         && (incoming().clientId == request.auth.uid || incoming().providerOwnerId == request.auth.uid || isAdmin())
         && incoming().createdByUid == request.auth.uid
-        && incoming().commissionRate == 0.07
+        && incoming().commissionRate == 0.10
         && incoming().createdAt == request.time
         && exists(/databases/$(database)/documents/contracts/$(incoming().contractId))
         && get(/databases/$(database)/documents/contracts/$(incoming().contractId)).data.clientId == incoming().clientId

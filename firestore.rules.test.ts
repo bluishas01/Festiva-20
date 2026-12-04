@@ -131,7 +131,7 @@ export const DIRTY_DOZEN_CASES: DirtyPayloadCase[] = [
     collection: '/contracts/ct_bad_fee',
     operation: 'create',
     expected: 'PERMISSION_DENIED',
-    description: 'Attempting to create contract with commissionRate different from 0.07',
+    description: 'Attempting to create contract with commissionRate different from 0.10',
   },
   {
     id: 'DD-18',

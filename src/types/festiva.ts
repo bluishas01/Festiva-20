@@ -438,6 +438,11 @@ export interface ContractRecord {
   splitProviderPayout?: number;
   splitPlatformFee?: number;
   splitPolicyTier?: string;
+  refundExecuted?: boolean;
+  refundExecutionPending?: boolean;
+  mercadoPagoRefundId?: string;
+  refundAuthorizedByEmail?: string;
+  refundAuthorizedByUid?: string;
   disputeReason?: string;
   advancedSignatureOption?: string;
   generatedAtIso: string;

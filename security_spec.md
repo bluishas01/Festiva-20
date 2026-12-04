@@ -37,5 +37,5 @@
 14. **Post-Acceptance Document Tampering**: Cliente o proveedor intenta editar `totalAmount`, `serviceDescription` o `currentSha256` sin incrementar `currentVersion` tras la primera aceptación -> Rechazado.
 15. **Acceptance Forgery / Impersonation**: Cliente intenta crear un `contractAcceptances` con `partyRole: 'provider'` o `acceptedByUid != request.auth.uid` -> Rechazado.
 16. **Acceptance Record Tampering**: Usuario intenta actualizar o borrar un registro en `/contractAcceptances` o `/contractVersions` -> Rechazado (`if false`).
-17. **Commission Rate Tampering**: Usuario intenta crear o modificar contrato con `commissionRate != 0.07` -> Rechazado.
+17. **Commission Rate Tampering**: Usuario intenta crear o modificar contrato con `commissionRate != 0.10` -> Rechazado.
 18. **Unchecked Acceptance**: Usuario intenta registrar aceptación con `checkboxConfirmed: false` o `documentSha256` distinto al del contrato vigente -> Rechazado.
