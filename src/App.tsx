@@ -167,21 +167,34 @@ function FestivaShell() {
     setActiveTabState(tab);
     setMobileMenuOpen(false);
     setMobileNotifOpen(false);
-    const targetHash = TAB_HASH_MAP[tab];
-    if (targetHash && window.location.hash !== targetHash) {
-      window.history.replaceState(null, '', targetHash);
+    if (tab === 'admin') {
+      window.history.replaceState(null, '', '/admin');
+    } else {
+      const targetHash = TAB_HASH_MAP[tab];
+      if (targetHash && window.location.hash !== targetHash) {
+        window.history.replaceState(null, '', targetHash);
+      }
     }
   };
 
   useEffect(() => {
-    const onHashChange = () => {
+    const onPopState = () => {
+      const path = window.location.pathname.toLowerCase();
+      if (path === '/admin') {
+        setActiveTabState('admin');
+        return;
+      }
       const parsed = parseTabFromHash(window.location.hash);
       if (parsed) {
         setActiveTabState(parsed);
       }
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    window.addEventListener('popstate', onPopState);
+    window.addEventListener('hashchange', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      window.removeEventListener('hashchange', onPopState);
+    };
   }, []);
 
   // Public Marketplace & Categories listeners
@@ -611,16 +624,16 @@ function FestivaShell() {
         { id: 'profile', label: 'Mi perfil', icon: User },
       ];
 
-  const secondaryNavItems: Array<{ id: AppTab; label: string; icon: React.ComponentType<{ className?: string }> }> = isProviderMode
+  const secondaryNavItems: Array<{ key: string; id: AppTab; label: string; icon: React.ComponentType<{ className?: string }> }> = isProviderMode
     ? [
-        { id: 'provider', label: 'Mis publicaciones', icon: Store },
-        { id: 'provider', label: 'Disponibilidad', icon: CalendarDays },
-        { id: 'ai', label: 'Estadísticas', icon: Sparkles },
+        { key: 'prov-listings', id: 'provider', label: 'Mis publicaciones', icon: Store },
+        { key: 'prov-availability', id: 'provider', label: 'Disponibilidad', icon: CalendarDays },
+        { key: 'prov-stats', id: 'ai', label: 'Estadísticas', icon: Sparkles },
       ]
     : [
-        { id: 'marketplace', label: 'Categorías', icon: Store },
-        { id: 'contracts', label: 'Mis contrataciones', icon: FileCheck2 },
-        { id: 'ai', label: 'Favoritos', icon: Sparkles },
+        { key: 'org-categories', id: 'marketplace', label: 'Categorías', icon: Store },
+        { key: 'org-contracts', id: 'contracts', label: 'Mis contrataciones', icon: FileCheck2 },
+        { key: 'org-favorites', id: 'ai', label: 'Favoritos', icon: Sparkles },
       ];
 
   async function handleMarkNotifRead(notifId: string) {
@@ -775,7 +788,7 @@ function FestivaShell() {
                 const active = activeTab === item.id;
                 return (
                   <button
-                    key={item.id}
+                    key={item.key}
                     type="button"
                     onClick={() => setActiveTab(item.id)}
                     className={`flex min-h-[40px] w-full items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${

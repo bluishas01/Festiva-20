@@ -139,7 +139,7 @@ export function buildCanonicalContractText(input: CanonicalContractInput): strin
     `- Precio total pactado: ${formatMoneyMXN(financials.totalAmount)} (${financials.totalAmount.toFixed(2)} MXN)`,
     `- Anticipo requerido: ${formatMoneyMXN(financials.depositAmount)} (${financials.depositAmount.toFixed(2)} MXN)`,
     `- Saldo restante por cubrir: ${formatMoneyMXN(financials.balanceAmount)} (${financials.balanceAmount.toFixed(2)} MXN)`,
-    `- Comisión comercial inicial FESTIVA (7%): ${formatMoneyMXN(financials.commissionAmount)} (${financials.commissionAmount.toFixed(2)} MXN · tasa 0.07)`,
+    `- Comisión comercial inicial FESTIVA (${(FESTIVA_COMMISSION_RATE * 100).toFixed(0)}%): ${formatMoneyMXN(financials.commissionAmount)} (${financials.commissionAmount.toFixed(2)} MXN · tasa ${FESTIVA_COMMISSION_RATE.toFixed(2)})`,
     '',
     '5. CONDICIONES DE CONTRATACIÓN, OBLIGACIONES Y RESPONSABILIDADES',
     norm(input.termsAndObligations),

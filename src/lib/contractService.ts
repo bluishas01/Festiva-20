@@ -697,6 +697,8 @@ export async function verifyContractIntegrityServer(params: {
   computedFromFieldsSha256: string;
   computedFromStoredTextSha256: string;
   sealMatchesCurrentKey: boolean;
+  sealMatchesAnyValidKey?: boolean;
+  sealValidatedByRotatedKey?: boolean;
   verifiedAtIso: string;
 }> {
   return postAuthedJson('/api/contracts/verify-integrity', {

@@ -23,24 +23,31 @@ import {
   type CanonicalContractInput,
 } from './src/lib/contractEngine.ts';
 import type { ContractAcceptance, ContractRecord, ContractVersion } from './src/types/festiva.ts';
+import {
+  resolveContractSealConfig,
+  signContractHmacWithConfig,
+  verifyContractHmacWithConfig,
+  type ContractHmacVerificationResult,
+} from './server/contractSeal.ts';
 
 dotenv.config();
-
-const EPHEMERAL_CONTRACT_KEY = crypto.randomBytes(32).toString('hex');
-function getContractSealSecret(): string {
-  const configured = process.env.CONTRACT_SEAL_SECRET?.trim();
-  return configured && configured.length >= 16 ? configured : EPHEMERAL_CONTRACT_KEY;
-}
 
 function sha256Hex(text: string): string {
   return crypto.createHash('sha256').update(text, 'utf8').digest('hex');
 }
 
 function signContractHmac(scope: string, payload: string): string {
-  return crypto
-    .createHmac('sha256', getContractSealSecret())
-    .update(`${scope}:${payload}`, 'utf8')
-    .digest('hex');
+  const config = resolveContractSealConfig();
+  return signContractHmacWithConfig(config, scope, payload);
+}
+
+function verifyContractHmac(
+  scope: string,
+  payload: string,
+  storedSeal: string
+): ContractHmacVerificationResult {
+  const config = resolveContractSealConfig();
+  return verifyContractHmacWithConfig(config, scope, payload, storedSeal);
 }
 
 function generateUniqueFolio(): string {
@@ -56,10 +63,14 @@ interface FirebaseAppletConfig {
 
 const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
 let firebaseProjectId = '';
+let firestoreDatabaseId = '';
 if (fs.existsSync(configPath)) {
   const raw = JSON.parse(fs.readFileSync(configPath, 'utf8')) as FirebaseAppletConfig;
   if (raw.projectId && raw.projectId !== 'remixed-project-id') {
     firebaseProjectId = raw.projectId;
+  }
+  if (raw.firestoreDatabaseId) {
+    firestoreDatabaseId = raw.firestoreDatabaseId;
   }
 }
 
@@ -68,7 +79,10 @@ const adminApp = firebaseProjectId
   : null;
 const adminAuth = adminApp ? getAuth(adminApp) : null;
 
-const ADMIN_EMAIL = (process.env.FESTIVA_ADMIN_EMAIL || 'lift884@gmail.com').trim().toLowerCase();
+function getAdminDb() {
+  if (!adminApp) return null;
+  return firestoreDatabaseId ? getFirestore(adminApp, firestoreDatabaseId) : getFirestore(adminApp);
+}
 
 interface AuthenticatedRequest extends Request {
   user?: DecodedIdToken;
@@ -100,16 +114,27 @@ async function requireAuth(req: AuthenticatedRequest, res: Response, next: NextF
 
 async function requireAdmin(req: AuthenticatedRequest, res: Response, next: NextFunction): Promise<void> {
   const user = req.user;
+  const db = getAdminDb();
+
   if (!user || user.email_verified !== true) {
+    if (db && user) {
+      try {
+        await db.collection('adminLogs').add({
+          adminUid: user.uid,
+          adminEmail: user.email || 'unknown',
+          action: 'ADMIN_ACCESS_REJECTED_UNVERIFIED',
+          details: 'Correo no verificado o sin sesión',
+          createdAt: new Date(),
+        });
+      } catch {}
+    }
     res.status(403).json({ error: 'Acceso denegado. Se requiere autenticación verificada.' });
     return;
   }
 
-  const isClaimAdmin = user.admin === true || user.super_admin === true || user.role === 'super_admin';
-  const isEmailAdmin = (user.email || '').toLowerCase() === ADMIN_EMAIL;
+  const isClaimAdmin = user.super_admin === true;
   
   let isFirestoreAdmin = false;
-  const db = adminApp ? getFirestore(adminApp) : null;
   if (db) {
     try {
       const adminDoc = await db.collection('admins').doc(user.uid).get();
@@ -121,8 +146,19 @@ async function requireAdmin(req: AuthenticatedRequest, res: Response, next: Next
     }
   }
 
-  if (!isClaimAdmin && !isEmailAdmin && !isFirestoreAdmin) {
-    res.status(403).json({ error: 'Acceso denegado. Privilegios de super_admin / administrador requeridos.' });
+  if (!isClaimAdmin && !isFirestoreAdmin) {
+    if (db) {
+      try {
+        await db.collection('adminLogs').add({
+          adminUid: user.uid,
+          adminEmail: user.email || '',
+          action: 'ADMIN_ACCESS_REJECTED_UNAUTHORIZED_ROLE',
+          details: 'Intento de acceso denegado a /admin por usuario sin privilegios administrativos',
+          createdAt: new Date(),
+        });
+      } catch {}
+    }
+    res.status(403).json({ error: 'Acceso denegado. Privilegios de super_admin requeridos.' });
     return;
   }
 
@@ -145,9 +181,13 @@ function getGeminiClient(): GoogleGenAI | null {
 }
 
 async function startServer() {
+  // Fail fast in production if CONTRACT_SEAL_SECRET (from Secret Manager) is missing or weak
+  resolveContractSealConfig();
+
   const app = express();
   const httpServer = http.createServer(app);
-  const PORT = 3000;
+  const parsedEnvPort = Number(process.env.PORT);
+  const PORT = Number.isInteger(parsedEnvPort) && parsedEnvPort > 0 && parsedEnvPort <= 65535 ? parsedEnvPort : 3000;
 
   app.use(express.json({ limit: '1mb' }));
 
@@ -156,7 +196,19 @@ async function startServer() {
   });
 
   // Server-side admin role verification (never trust UI-only checks)
-  app.get('/api/admin/verify', requireAuth, requireAdmin, (req: AuthenticatedRequest, res: Response) => {
+  app.get('/api/admin/verify', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    const db = adminApp ? getAdminDb() : null;
+    if (db && req.user) {
+      try {
+        await db.collection('adminLogs').add({
+          adminUid: req.user.uid,
+          adminEmail: req.user.email || '',
+          action: 'ADMIN_ACCESS_GRANTED',
+          details: 'Verificación exitosa de super_admin en servidor',
+          createdAt: new Date(),
+        });
+      } catch {}
+    }
     res.json({
       authorized: true,
       uid: req.user?.uid,
@@ -165,10 +217,54 @@ async function startServer() {
     });
   });
 
+  // Server-side automatic bootstrap check on startup if BOOTSTRAP_ADMIN_EMAIL is configured and no admin exists
+  if (adminAuth) {
+    const db = adminApp ? getAdminDb() : null;
+    const bootstrapEmail = (process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim().toLowerCase();
+    if (db && bootstrapEmail) {
+      try {
+        const configDoc = await db.collection('systemConfig').doc('bootstrap').get();
+        const existingAdmins = await db.collection('admins').limit(1).get();
+        if ((!configDoc.exists || configDoc.data()?.locked !== true) && existingAdmins.empty) {
+          const userRecord = await adminAuth.getUserByEmail(bootstrapEmail);
+          if (userRecord && userRecord.emailVerified) {
+            await adminAuth.setCustomUserClaims(userRecord.uid, { super_admin: true });
+            await db.collection('admins').doc(userRecord.uid).set({
+              uid: userRecord.uid,
+              email: bootstrapEmail,
+              grantedBy: 'server_startup_bootstrap',
+              createdAt: new Date(),
+            }, { merge: true });
+            await db.collection('systemConfig').doc('bootstrap').set({
+              locked: true,
+              initializedByEmail: bootstrapEmail,
+              initializedAt: new Date(),
+            }, { merge: true });
+            await db.collection('adminLogs').add({
+              adminUid: userRecord.uid,
+              adminEmail: bootstrapEmail,
+              action: 'BOOTSTRAP_SUPER_ADMIN_SUCCESS',
+              details: 'Primer super_admin inicializado automáticamente en arranque seguro del servidor',
+              createdAt: new Date(),
+            });
+            console.log(`[FESTIVA SECURITY] Super Admin bootstrap completed successfully for ${bootstrapEmail}`);
+          }
+        }
+      } catch (err) {
+        console.log('[FESTIVA SECURITY] Bootstrap startup check pending or user not yet registered:', err instanceof Error ? err.message : err);
+      }
+    }
+  }
+
   // Payments architecture status endpoint (never simulates fake card charges)
   app.get('/api/payments/config', requireAuth, (_req: Request, res: Response) => {
     const stripeConfigured = Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_SECRET_KEY.trim());
-    const mercadoPagoConfigured = Boolean(process.env.MERCADOPAGO_ACCESS_TOKEN && process.env.MERCADOPAGO_ACCESS_TOKEN.trim());
+    const mercadoPagoConfigured = Boolean(
+      process.env.MERCADOPAGO_ACCESS_TOKEN &&
+      process.env.MERCADOPAGO_ACCESS_TOKEN.trim() &&
+      process.env.MERCADOPAGO_WEBHOOK_SECRET &&
+      process.env.MERCADOPAGO_WEBHOOK_SECRET.trim()
+    );
     const cardGatewayReady = stripeConfigured || mercadoPagoConfigured;
 
     res.json({
@@ -206,7 +302,12 @@ async function startServer() {
     }
 
     const stripeConfigured = Boolean(process.env.STRIPE_SECRET_KEY && process.env.STRIPE_SECRET_KEY.trim());
-    const mercadoPagoConfigured = Boolean(process.env.MERCADOPAGO_ACCESS_TOKEN && process.env.MERCADOPAGO_ACCESS_TOKEN.trim());
+    const mercadoPagoConfigured = Boolean(
+      process.env.MERCADOPAGO_ACCESS_TOKEN &&
+      process.env.MERCADOPAGO_ACCESS_TOKEN.trim() &&
+      process.env.MERCADOPAGO_WEBHOOK_SECRET &&
+      process.env.MERCADOPAGO_WEBHOOK_SECRET.trim()
+    );
 
     if (!stripeConfigured && !mercadoPagoConfigured) {
       res.status(501).json({
@@ -233,8 +334,11 @@ async function startServer() {
       contractId?: string;
     };
     const accessToken = process.env.MERCADOPAGO_ACCESS_TOKEN?.trim();
-    if (!accessToken) {
-      res.status(501).json({ error: 'Mercado Pago no está configurado en el servidor (falta MERCADOPAGO_ACCESS_TOKEN).' });
+    const webhookSecret = process.env.MERCADOPAGO_WEBHOOK_SECRET?.trim();
+    if (!accessToken || !webhookSecret) {
+      res.status(501).json({
+        error: 'Mercado Pago no está habilitado por seguridad (faltan MERCADOPAGO_ACCESS_TOKEN y MERCADOPAGO_WEBHOOK_SECRET).',
+      });
       return;
     }
     if (!amount || amount <= 0 || !title) {
@@ -265,9 +369,9 @@ async function startServer() {
           },
           external_reference: externalRef,
           back_urls: {
-            success: `${req.protocol}://${req.get('host')}/organizador?payment=success&ref=${externalRef}`,
-            pending: `${req.protocol}://${req.get('host')}/organizador?payment=pending&ref=${externalRef}`,
-            failure: `${req.protocol}://${req.get('host')}/organizador?payment=failure&ref=${externalRef}`,
+            success: `${(process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '')}/organizador?payment=success&ref=${externalRef}`,
+            pending: `${(process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '')}/organizador?payment=pending&ref=${externalRef}`,
+            failure: `${(process.env.APP_URL || `${req.protocol}://${req.get('host')}`).replace(/\/+$/, '')}/organizador?payment=failure&ref=${externalRef}`,
           },
           auto_return: 'approved',
         }),
@@ -305,7 +409,11 @@ async function startServer() {
     }
 
     // 1. Cryptographic signature validation if webhook secret is configured
-    if (webhookSecret && signatureHeader) {
+    if (webhookSecret) {
+      if (!signatureHeader) {
+        res.status(401).json({ error: 'Falta encabezado x-signature para validar el webhook.' });
+        return;
+      }
       try {
         const parts = signatureHeader.split(',');
         let ts = '';
@@ -315,22 +423,27 @@ async function startServer() {
           if (k?.trim() === 'ts') ts = v?.trim() || '';
           if (k?.trim() === 'v1') v1 = v?.trim() || '';
         }
-        if (ts && v1) {
-          const manifest = `id:${paymentId};request-id:${requestId};ts:${ts};`;
-          const computedHmac = crypto.createHmac('sha256', webhookSecret).update(manifest).digest('hex');
-          if (computedHmac !== v1) {
-            console.warn('Mercado Pago webhook signature mismatch');
-            res.status(401).json({ error: 'Firma criptográfica de webhook inválida' });
-            return;
-          }
+        if (!ts || !v1) {
+          res.status(401).json({ error: 'Encabezado x-signature incompleto o inválido.' });
+          return;
+        }
+        const manifest = `id:${paymentId};request-id:${requestId};ts:${ts};`;
+        const computedHmac = crypto.createHmac('sha256', webhookSecret).update(manifest).digest('hex');
+        const expectedBuf = Buffer.from(computedHmac, 'hex');
+        const receivedBuf = Buffer.from(v1, 'hex');
+        if (expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
+          console.warn('Mercado Pago webhook signature mismatch');
+          res.status(401).json({ error: 'Firma criptográfica de webhook inválida' });
+          return;
         }
       } catch (err) {
         console.error('Webhook signature validation error:', err);
         res.status(400).json({ error: 'Error al validar firma criptográfica de webhook' });
+        return;
       }
     }
 
-    const db = adminApp ? getFirestore(adminApp) : null;
+    const db = getAdminDb();
     const eventDocId = `mp_${paymentId}`;
 
     try {
@@ -445,7 +558,7 @@ async function startServer() {
       return;
     }
 
-    const db = adminApp ? getFirestore(adminApp) : null;
+    const db = adminApp ? getAdminDb() : null;
     if (!db) {
       res.status(503).json({ error: 'Base de datos no disponible.' });
       return;
@@ -707,19 +820,26 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
 
   // --- FESTIVA DIGITAL CONTRACTS MODULE (Cryptographic Seal, SHA-256, Split Rules & PDF) ---
 
-  function isParticipantOrAdmin(user: DecodedIdToken | undefined, clientId: string, providerOwnerId: string): boolean {
+  async function isParticipantOrAdmin(user: DecodedIdToken | undefined, clientId: string, providerOwnerId: string): Promise<boolean> {
     if (!user || user.email_verified !== true) return false;
-    const isCallerAdmin = (user.email || '').toLowerCase() === ADMIN_EMAIL;
-    return isCallerAdmin || user.uid === clientId || user.uid === providerOwnerId;
+    if (user.super_admin === true) return true;
+    const db = getAdminDb();
+    if (db) {
+      try {
+        const adminDoc = await db.collection('admins').doc(user.uid).get();
+        if (adminDoc.exists) return true;
+      } catch {}
+    }
+    return user.uid === clientId || user.uid === providerOwnerId;
   }
 
   // 1. Prepare canonical contract / new version with unique folio, 10% commission, server timestamp, SHA-256 & HMAC seal
-  app.post('/api/contracts/prepare', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/contracts/prepare', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const body = (req.body || {}) as Partial<CanonicalContractInput> & { folio?: string; versionNumber?: number };
     const clientId = String(body.clientId || '').trim();
     const providerOwnerId = String(body.providerOwnerId || '').trim();
 
-    if (!isParticipantOrAdmin(req.user, clientId, providerOwnerId)) {
+    if (!(await isParticipantOrAdmin(req.user, clientId, providerOwnerId))) {
       res.status(403).json({ error: 'Solo las partes participantes con correo verificado pueden generar o modificar este contrato.' });
       return;
     }
@@ -867,7 +987,7 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
   });
 
   // 3. Server-side deterministic 10% split cancellation calculation
-  app.post('/api/contracts/calculate-cancellation', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/contracts/calculate-cancellation', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const body = (req.body || {}) as {
       clientId?: string;
       providerOwnerId?: string;
@@ -878,7 +998,7 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
       mutualForceMajeure?: boolean;
     };
 
-    if (!isParticipantOrAdmin(req.user, String(body.clientId || ''), String(body.providerOwnerId || ''))) {
+    if (!(await isParticipantOrAdmin(req.user, String(body.clientId || ''), String(body.providerOwnerId || '')))) {
       res.status(403).json({ error: 'No autorizado para calcular la cancelación de este contrato.' });
       return;
     }
@@ -896,7 +1016,7 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
   });
 
   // 4. Verify SHA-256 integrity of a stored contract version
-  app.post('/api/contracts/verify-integrity', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/contracts/verify-integrity', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const body = (req.body || {}) as {
       contract?: Partial<ContractRecord>;
       version?: Partial<ContractVersion>;
@@ -909,7 +1029,7 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
       return;
     }
 
-    if (!isParticipantOrAdmin(req.user, c.clientId, c.providerOwnerId)) {
+    if (!(await isParticipantOrAdmin(req.user, c.clientId, c.providerOwnerId))) {
       res.status(403).json({ error: 'No tienes permiso para verificar este contrato.' });
       return;
     }
@@ -955,9 +1075,11 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
       computedFromFieldsSha256 === storedSha256 &&
       computedFromStoredTextSha256 === storedSha256;
 
-    const expectedSeal = signContractHmac(
+    const storedSeal = String(v.integritySeal || c.integritySeal || '');
+    const sealVerification = verifyContractHmac(
       'CONTRACT_DOC',
-      `${v.folio || c.folio}|v${v.versionNumber || c.currentVersion}|${storedSha256}|${v.generatedAtIso || c.generatedAtIso}`
+      `${v.folio || c.folio}|v${v.versionNumber || c.currentVersion}|${storedSha256}|${v.generatedAtIso || c.generatedAtIso}`,
+      storedSeal
     );
 
     res.json({
@@ -965,13 +1087,15 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
       storedSha256,
       computedFromFieldsSha256,
       computedFromStoredTextSha256,
-      sealMatchesCurrentKey: expectedSeal === (v.integritySeal || c.integritySeal),
+      sealMatchesCurrentKey: sealVerification.matchedCurrentKey,
+      sealMatchesAnyValidKey: sealVerification.valid,
+      sealValidatedByRotatedKey: sealVerification.matchedPreviousKey,
       verifiedAtIso: new Date().toISOString(),
     });
   });
 
   // 5. Generate & stream genuine legal PDF for authorized participants
-  app.post('/api/contracts/pdf', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+  app.post('/api/contracts/pdf', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     const body = (req.body || {}) as {
       contract?: ContractRecord;
       version?: ContractVersion | null;
@@ -987,7 +1111,7 @@ Proveedores reales disponibles: ${JSON.stringify((providersContext || []).slice(
       return;
     }
 
-    if (!isParticipantOrAdmin(req.user, contract.clientId, contract.providerOwnerId)) {
+    if (!(await isParticipantOrAdmin(req.user, contract.clientId, contract.providerOwnerId))) {
       res.status(403).json({ error: 'Acceso denegado: este contrato es privado para sus partes participantes.' });
       return;
     }

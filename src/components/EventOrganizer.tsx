@@ -696,21 +696,31 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
     if (!user || !selectedEvent || txAmount <= 0) return;
     setPaymentNotice(null);
 
-    if (txMethod === 'card_gateway_pending' && !cardGatewayReady) {
+    if (txMethod === 'card_gateway_pending') {
+      if (!cardGatewayReady) {
+        setPaymentNotice('El pago con tarjeta en línea requiere configurar y activar las llaves de Mercado Pago o Stripe en el servidor. Por ahora, registra tus transferencias SPEI o pagos en efectivo.');
+        return;
+      }
       try {
         const headers = await getAuthHeaders();
-        const res = await fetch('/api/payments/prepare-intent', {
+        const res = await fetch('/api/payments/mercado-pago/preference', {
           method: 'POST',
           headers,
-          body: JSON.stringify({ amount: txAmount, eventId: selectedEvent.id }),
+          body: JSON.stringify({
+            amount: txAmount,
+            title: `Pago servicio - ${txProvider || selectedEvent.name}`,
+            quoteId: selectedEvent.id,
+          }),
         });
-        const data = (await res.json()) as { error?: string };
-        setPaymentNotice(
-          data.error ||
-            'El pago con tarjeta en línea se activará cuando habilitemos el cobro con tarjeta; por ahora registra aquí tus transferencias o pagos en efectivo.'
-        );
+        const data = (await res.json()) as { initPoint?: string; sandboxInitPoint?: string; error?: string };
+        if (res.ok && (data.initPoint || data.sandboxInitPoint)) {
+          window.location.href = data.initPoint || data.sandboxInitPoint!;
+          return;
+        } else {
+          setPaymentNotice(data.error || 'No se pudo iniciar la sesión de pago con el proveedor.');
+        }
       } catch {
-        setPaymentNotice('No pudimos validar el pago con tarjeta en este momento.');
+        setPaymentNotice('Error al conectar con la pasarela de pagos.');
       }
       return;
     }

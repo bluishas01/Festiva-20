@@ -146,6 +146,9 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
     valid: boolean;
     storedSha256: string;
     computedFromFieldsSha256: string;
+    sealMatchesCurrentKey?: boolean;
+    sealMatchesAnyValidKey?: boolean;
+    sealValidatedByRotatedKey?: boolean;
     verifiedAtIso: string;
   } | null>(null);
   const [verifyingIntegrity, setVerifyingIntegrity] = useState(false);
@@ -798,6 +801,16 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                     <p className="font-mono text-[11px] break-all">
                       SHA-256 calculado: {integrityResult.computedFromFieldsSha256}
                     </p>
+                    {typeof integrityResult.sealMatchesAnyValidKey === 'boolean' && (
+                      <p className="text-[11px]">
+                        Sello HMAC:{' '}
+                        {integrityResult.sealMatchesCurrentKey
+                          ? 'válido con la clave activa.'
+                          : integrityResult.sealValidatedByRotatedKey
+                            ? 'válido con clave histórica rotada (política de rotación activa).'
+                            : 'no coincide con las claves vigentes ni rotadas.'}
+                      </p>
+                    )}
                   </div>
                 )}
 
@@ -1022,7 +1035,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                         </p>
                       </div>
                       <div className="rounded-2xl border border-[#D9DADF] bg-[#F2F3F6] p-3.5">
-                        <p className="text-[11px] font-medium text-[#777982]">Comisión FESTIVA (7%)</p>
+                        <p className="text-[11px] font-medium text-[#777982]">Comisión FESTIVA ({(FESTIVA_COMMISSION_RATE * 100).toFixed(0)}%)</p>
                         <p className="mt-1 font-mono text-base font-bold text-[#0B0B0D] tabular-nums">
                           {formatMoneyMXN(activeVersionObj?.commissionAmount ?? selectedContract.commissionAmount)}
                         </p>
@@ -1080,7 +1093,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
 
                     {/* Active Cancellation Policy + Split Result if Cancelled */}
                     <div className="space-y-2 border-t border-[#D9DADF] pt-4 text-xs">
-                      <h3 className="text-sm font-bold text-[#0B0B0D]">Política de cancelación vigente (comisión 7% y modelo dividido)</h3>
+                      <h3 className="text-sm font-bold text-[#0B0B0D]">Política de cancelación vigente (comisión {(FESTIVA_COMMISSION_RATE * 100).toFixed(0)}% y modelo dividido)</h3>
                       <div className="whitespace-pre-wrap leading-relaxed text-[#3F414A]">
                         {activeVersionObj?.cancellationPolicySummary ?? selectedContract.cancellationPolicySummary}
                       </div>
@@ -1099,7 +1112,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                               <p className="font-mono font-bold text-[#0B0B0D]">{formatMoneyMXN(selectedContract.splitProviderPayout || 0)}</p>
                             </div>
                             <div className="rounded-xl bg-white p-2.5 border border-red-100">
-                              <span className="text-[11px] text-[#777982]">Plataforma FESTIVA (7%)</span>
+                              <span className="text-[11px] text-[#777982]">Plataforma FESTIVA ({(FESTIVA_COMMISSION_RATE * 100).toFixed(0)}%)</span>
                               <p className="font-mono font-bold text-[#0B0B0D]">{formatMoneyMXN(selectedContract.splitPlatformFee || 0)}</p>
                             </div>
                           </div>
@@ -1187,7 +1200,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                             className="mt-0.5 h-4 w-4 accent-[#E50078] shrink-0"
                           />
                           <span className="text-[#0B0B0D] leading-relaxed">
-                            Declaro que he visualizado íntegramente el contrato <strong>{selectedContract.folio} v{selectedContract.currentVersion}</strong>, incluyendo precio en MXN, anticipo, obligaciones, comisión del 7% y política de cancelación dividida.
+                            Declaro que he visualizado íntegramente el contrato <strong>{selectedContract.folio} v{selectedContract.currentVersion}</strong>, incluyendo precio en MXN, anticipo, obligaciones, comisión del {(FESTIVA_COMMISSION_RATE * 100).toFixed(0)}% y política de cancelación dividida.
                           </span>
                         </label>
 
@@ -1505,7 +1518,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
         </div>
       )}
 
-      {/* CANCELLATION & 7% SPLIT MODEL MODAL */}
+      {/* CANCELLATION & 10% SPLIT MODEL MODAL */}
       {showCancelModal && selectedContract && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
           <div className="w-full max-w-lg rounded-3xl border border-[#D9DADF] bg-white p-6 shadow-2xl space-y-4">
@@ -1581,7 +1594,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                         <p className="font-mono font-bold text-[#0B0B0D]">{formatMoneyMXN(cancelPreview.splitProviderPayout)}</p>
                       </div>
                       <div className="rounded-xl bg-white p-2 border border-[#D9DADF]">
-                        <p className="text-[10px] text-[#777982]">FESTIVA (7%)</p>
+                        <p className="text-[10px] text-[#777982]">FESTIVA ({(FESTIVA_COMMISSION_RATE * 100).toFixed(0)}%)</p>
                         <p className="font-mono font-bold text-[#E50078]">{formatMoneyMXN(cancelPreview.splitPlatformFee)}</p>
                       </div>
                     </div>
