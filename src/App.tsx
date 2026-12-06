@@ -1188,9 +1188,10 @@ function FestivaShell() {
               {[...primaryNavItems, ...secondaryNavItems].map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
+                const uniqueKey = 'key' in item && typeof item.key === 'string' ? item.key : `primary-${item.id}`;
                 return (
                   <button
-                    key={item.id}
+                    key={uniqueKey}
                     type="button"
                     onClick={() => {
                       if (item.id === 'marketplace') {
