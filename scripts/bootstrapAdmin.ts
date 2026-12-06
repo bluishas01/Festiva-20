@@ -9,10 +9,14 @@ dotenv.config();
 
 const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
 let firebaseProjectId = '';
+let firestoreDatabaseId = '';
 if (fs.existsSync(configPath)) {
   const raw = JSON.parse(fs.readFileSync(configPath, 'utf8'));
   if (raw.projectId && raw.projectId !== 'remixed-project-id') {
     firebaseProjectId = raw.projectId;
+  }
+  if (raw.firestoreDatabaseId && raw.firestoreDatabaseId !== '(default)') {
+    firestoreDatabaseId = raw.firestoreDatabaseId;
   }
 }
 
@@ -21,10 +25,16 @@ const adminApp = firebaseProjectId
   : null;
 
 const adminAuth = adminApp ? getAuth(adminApp) : null;
-const db = adminApp ? getFirestore(adminApp) : null;
+const db = adminApp
+  ? (firestoreDatabaseId ? getFirestore(adminApp, firestoreDatabaseId) : getFirestore(adminApp))
+  : null;
 
 async function runBootstrap() {
-  const bootstrapEmail = (process.env.BOOTSTRAP_ADMIN_EMAIL || 'lift884@gmail.com').trim().toLowerCase();
+  const bootstrapEmail = (process.env.BOOTSTRAP_ADMIN_EMAIL || '').trim().toLowerCase();
+  if (!bootstrapEmail) {
+    console.error('[FESTIVA BOOTSTRAP ERROR] Define la variable de entorno BOOTSTRAP_ADMIN_EMAIL antes de ejecutar este script.');
+    process.exit(1);
+  }
   console.log(`[FESTIVA BOOTSTRAP] Iniciando verificación para super_admin: ${bootstrapEmail}`);
 
   if (!adminAuth || !db) {
@@ -55,7 +65,7 @@ async function runBootstrap() {
     }
 
     // 3. Assign super_admin claim
-    await adminAuth.setCustomUserClaims(userRecord.uid, { super_admin: true, admin: true });
+    await adminAuth.setCustomUserClaims(userRecord.uid, { super_admin: true });
 
     // 4. Create admin record and lock bootstrap permanently
     await db.collection('admins').doc(userRecord.uid).set({
