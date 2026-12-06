@@ -5,6 +5,40 @@ import path from 'path';
 import {defineConfig} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
 
+const pwaManifest = {
+  id: '/',
+  name: 'FESTIVA — Tú imagina. Nosotros te ayudamos a organizarlo.',
+  short_name: 'FESTIVA',
+  description:
+    'Todo para tu evento, sin complicarte. Organiza celebraciones, pide precios, lleva tus invitados e invitaciones digitales en México.',
+  theme_color: '#0B0B0D',
+  background_color: '#F2F3F6',
+  display: 'standalone' as const,
+  start_url: '/',
+  scope: '/',
+  lang: 'es-MX',
+  icons: [
+    {
+      src: '/pwa-192x192.png',
+      sizes: '192x192',
+      type: 'image/png',
+      purpose: 'any',
+    },
+    {
+      src: '/pwa-512x512.png',
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'any',
+    },
+    {
+      src: '/pwa-maskable-512x512.png',
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'maskable',
+    },
+  ],
+};
+
 export default defineConfig(() => {
   return {
     plugins: [
@@ -13,39 +47,7 @@ export default defineConfig(() => {
       VitePWA({
         registerType: 'autoUpdate',
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
-        manifest: {
-          id: '/',
-          name: 'FESTIVA — Tú imagina. Nosotros te ayudamos a organizarlo.',
-          short_name: 'FESTIVA',
-          description:
-            'Todo para tu evento, sin complicarte. Organiza celebraciones, pide precios, lleva tus invitados e invitaciones digitales en México.',
-          theme_color: '#0B0B0D',
-          background_color: '#F2F3F6',
-          display: 'standalone',
-          start_url: '/',
-          scope: '/',
-          lang: 'es-MX',
-          icons: [
-            {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-maskable-512x512.png',
-              sizes: '512x512',
-              type: 'image/png',
-              purpose: 'maskable',
-            },
-          ],
-        },
+        manifest: pwaManifest,
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
@@ -81,11 +83,32 @@ export default defineConfig(() => {
             },
           ],
         },
+        // Keep dev SW disabled to prevent Vite 8 SendBeforeConnectError from registerDevSW()
+        // calling import.meta.hot.send before/without an active HMR WebSocket connection.
         devOptions: {
-          enabled: process.env.DISABLE_HMR !== 'true',
-          type: 'module',
+          enabled: false,
         },
       }),
+      {
+        name: 'dev-pwa-manifest',
+        apply: 'serve',
+        transformIndexHtml(html) {
+          return html.includes('rel="manifest"')
+            ? html
+            : html.replace('</head>', '  <link rel="manifest" href="/manifest.webmanifest" />\n  </head>');
+        },
+        configureServer(server) {
+          server.middlewares.use((req, res, next) => {
+            if (req.url === '/manifest.webmanifest') {
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/manifest+json');
+              res.end(JSON.stringify(pwaManifest, null, 2));
+              return;
+            }
+            next();
+          });
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
