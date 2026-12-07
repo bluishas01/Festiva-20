@@ -31,7 +31,9 @@ interface AuthContextValue {
   sendPasswordReset: (email: string) => Promise<void>;
   resendVerificationEmail: () => Promise<void>;
   refreshVerificationStatus: () => Promise<boolean>;
-  updateUserProfile: (data: Partial<Pick<UserProfile, 'displayName' | 'phone' | 'city' | 'state' | 'accountType'>>) => Promise<void>;
+  updateUserProfile: (
+    data: Partial<Pick<UserProfile, 'displayName' | 'phone' | 'city' | 'state' | 'accountType' | 'photoURL'>>
+  ) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -60,7 +62,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const pendingCity =
           sessionStorage.getItem('festiva_pending_city') ||
           localStorage.getItem('festiva_pending_city') ||
-          'Acámbaro';
+          '';
         const pendingType =
           ((sessionStorage.getItem('festiva_pending_accountType') ||
             localStorage.getItem('festiva_pending_accountType')) as AccountType | null) || 'client';
@@ -70,7 +72,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           email: (firebaseUser.email || '').slice(0, 160),
           phone: '',
           city: pendingCity.slice(0, 80),
-          state: 'Guanajuato',
+          state: '',
           accountType: pendingType,
           photoURL: (firebaseUser.photoURL || '').slice(0, 500),
           createdAt: serverTimestamp(),
@@ -148,7 +150,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     accountType: AccountType;
     city: string;
   }) => {
-    const cleanCity = params.city || 'Acámbaro';
+    const cleanCity = (params.city || '').trim();
     sessionStorage.setItem('festiva_pending_city', cleanCity);
     sessionStorage.setItem('festiva_pending_accountType', params.accountType);
     localStorage.setItem('festiva_pending_city', cleanCity);
@@ -182,7 +184,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const updateUserProfile = async (
-    data: Partial<Pick<UserProfile, 'displayName' | 'phone' | 'city' | 'state' | 'accountType'>>
+    data: Partial<Pick<UserProfile, 'displayName' | 'phone' | 'city' | 'state' | 'accountType' | 'photoURL'>>
   ) => {
     if (!user) return;
     const userPath = `users/${user.uid}`;
@@ -190,9 +192,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const payload = {
       displayName: (data.displayName ?? profile?.displayName ?? user.displayName ?? 'Usuario').trim().slice(0, 100),
       phone: (data.phone ?? profile?.phone ?? '').trim().slice(0, 30),
-      city: (data.city ?? profile?.city ?? 'Acámbaro').trim().slice(0, 80),
-      state: (data.state ?? profile?.state ?? 'Guanajuato').trim().slice(0, 80),
+      city: (data.city ?? profile?.city ?? '').trim().slice(0, 80),
+      state: (data.state ?? profile?.state ?? '').trim().slice(0, 80),
       accountType: data.accountType ?? profile?.accountType ?? 'client',
+      photoURL: (data.photoURL ?? profile?.photoURL ?? '').trim().slice(0, 500),
       updatedAt: serverTimestamp(),
     };
     try {

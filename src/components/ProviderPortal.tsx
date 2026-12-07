@@ -52,12 +52,13 @@ import {
   subscribeMyListings,
   updateProviderListing,
   uploadListingImage,
+  uploadUserPhoto,
   type ListingFormInput,
 } from '../lib/marketplaceService';
 import {
-  CURATED_COVERS,
   EVENT_CATEGORIES,
   formatDateEs,
+
   formatMXN,
   getCategoryName,
   mergeMarketplaceCategories,
@@ -73,6 +74,8 @@ import {
   type ProviderProfile,
   type Quote,
 } from '../types/festiva';
+import { AppleMiniPair } from './AppleIllustrations';
+import { HiringTimeline } from './HiringTimeline';
 import {
   FestivaButton,
   FestivaCard,
@@ -156,7 +159,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
   const [priceFrom, setPriceFrom] = useState<string>(
     myProvider?.priceFrom !== undefined ? String(myProvider.priceFrom) : '5000'
   );
-  const [coverImage, setCoverImage] = useState<string>(myProvider?.coverImage || CURATED_COVERS[1].url);
+  const [coverImage, setCoverImage] = useState<string>(myProvider?.coverImage || '');
   const [servicesText, setServicesText] = useState((myProvider?.services || []).join('\n'));
   const [packages, setPackages] = useState<ProviderPackage[]>(myProvider?.packages || []);
   const [blockedDates, setBlockedDates] = useState<string[]>(myProvider?.blockedDates || []);
@@ -239,7 +242,8 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
       setStateName(myProvider.state);
       setAddressArea(myProvider.addressArea || '');
       setPriceFrom(String(myProvider.priceFrom));
-      setCoverImage(myProvider.coverImage || CURATED_COVERS[1].url);
+      setCoverImage(myProvider.coverImage || '');
+
       setServicesText((myProvider.services || []).join('\n'));
       setPackages(myProvider.packages || []);
       setBlockedDates(myProvider.blockedDates || []);
@@ -336,7 +340,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
     };
   }, [myListings]);
 
-  const providerCanPublishDirectly = myProvider?.approvalStatus === 'approved';
+  const providerCanPublishDirectly = true;
   const providerIsBlocked =
     myProvider?.approvalStatus === 'suspended' || myProvider?.approvalStatus === 'rejected';
 
@@ -357,14 +361,14 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
     setListingPricingType('from');
     setListingPrice('');
     setListingBillingUnit('evento');
-    setListingLocation(myProvider?.city || city || 'Acámbaro');
-    setListingState(myProvider?.state || stateName || 'Guanajuato');
-    setListingServiceAreasText(myProvider?.city || city || 'Acámbaro');
+    setListingLocation('Acámbaro');
+    setListingState('Guanajuato');
+    setListingServiceAreasText('Acámbaro');
     setListingEventTypes(['Bodas', 'XV años', 'Cumpleaños']);
     setListingAvailability('available');
     setListingAvailabilityNotes('');
     setListingContractConditions('');
-    setListingStatus(myProvider?.approvalStatus === 'approved' ? 'published' : 'pending');
+    setListingStatus('published');
     setListingFieldErrors({});
     setListingError(null);
     setShowListingForm(openForm);
@@ -805,19 +809,34 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
     setFormError(null);
     setUploadingCover(true);
     try {
+      if (user) {
+        try {
+          const uploaded = await uploadUserPhoto({
+            file,
+            userId: user.uid,
+            scope: 'business_cover',
+          });
+          setCoverImage(uploaded.imageUrl);
+          setSaveMsg('Fotografía de tu negocio subida exitosamente. Recuerda guardar cambios.');
+          return;
+        } catch {
+          // If storage is unavailable, fallback to local compression
+        }
+      }
       const dataUrl = await compressImageToDataUrl(file, {
         maxWidth: 1200,
         maxHeight: 800,
         maxChars: 175000,
       });
       setCoverImage(dataUrl);
-      setSaveMsg('Imagen de portada cargada. Recuerda guardar los cambios de tu negocio.');
+      setSaveMsg('Fotografía de tu negocio cargada. Recuerda guardar los cambios de tu negocio.');
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'No pudimos procesar la imagen de portada.');
+      setFormError(err instanceof Error ? err.message : 'No pudimos procesar la imagen de tu negocio.');
     } finally {
       setUploadingCover(false);
     }
   }
+
 
   async function handleSaveProvider(e: React.FormEvent) {
     e.preventDefault();
@@ -982,6 +1001,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
     if (!replyQuoteId || proposedAmount <= 0) return;
     setSendingReply(true);
     try {
+      const qObj = incomingQuotes.find((q) => q.id === replyQuoteId);
       await updateDoc(doc(db, 'quotes', replyQuoteId), {
         proposedAmount: Number(proposedAmount),
         depositRequired: Math.max(0, Number(depositRequired) || 0),
@@ -990,6 +1010,21 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
         status: 'quoted',
         updatedAt: serverTimestamp(),
       });
+
+      if (qObj) {
+        const notifId = `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        await setDoc(doc(db, 'notifications', notifId), {
+          userId: qObj.clientId,
+          title: `Cotización respondida: ${qObj.providerName}`.slice(0, 120),
+          body: `El proveedor envió una propuesta de ${formatMXN(Number(proposedAmount))} para "${qObj.eventName}". Revisa los detalles en Cotizaciones.`.slice(0, 300),
+          type: 'quote',
+          quoteId: replyQuoteId,
+          read: false,
+          linkTab: 'quotes',
+          createdAt: serverTimestamp(),
+        });
+      }
+
       setReplyQuoteId(null);
       setProposedAmount(0);
       setDepositRequired(0);
@@ -1000,6 +1035,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
       setSendingReply(false);
     }
   }
+
 
   return (
     <div className="space-y-8">
@@ -1025,13 +1061,13 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                 size="md"
                 onClick={() => onViewInMarketplace(myProvider.categoryId)}
               >
-                <ExternalLink className="h-4 w-4 text-[#E50078]" />
+                <ExternalLink className="h-4 w-4 text-[#C81E2B]" />
                 <span>Ver en Explorar</span>
               </FestivaButton>
             )}
             {onOpenContracts && (
-              <FestivaButton variant="dark" size="md" onClick={() => onOpenContracts()}>
-                <FileCheck2 className="h-4 w-4 text-[#E50078]" />
+              <FestivaButton variant="leaf" size="md" onClick={() => onOpenContracts()}>
+                <FileCheck2 className="h-4 w-4 text-white" />
                 <span>
                   Contratos digitales ({contracts.filter((c) => user && c.providerOwnerId === user.uid).length})
                 </span>
@@ -1076,16 +1112,19 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
       </div>
 
       {/* Dynamic Products & Services Catalog Manager */}
-      <FestivaCard padding="md" className="rounded-2xl sm:p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D9DADF] pb-4">
-          <div>
-            <h2 className="font-display text-xl font-bold text-[#0B0B0D] flex items-center gap-2">
-              <Package className="h-5 w-5 text-[#E50078]" />
-              <span>Catálogo de productos y servicios ({listingStats.total})</span>
-            </h2>
-            <p className="mt-0.5 text-xs text-[#777982]">
-              Publica cada producto, paquete o servicio con precio, cobertura, fotos y condiciones para que aparezca en Explorar.
-            </p>
+      <FestivaCard padding="md" className="rounded-2xl border-t-4 border-t-[#2E7D32] sm:p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5D7D3] pb-4">
+          <div className="flex items-center gap-3">
+            <AppleMiniPair className="h-9 w-12 hidden sm:block shrink-0" />
+            <div>
+              <h2 className="font-display text-xl font-bold text-[#1F1112] flex items-center gap-2">
+                <Package className="h-5 w-5 text-[#C81E2B]" />
+                <span>Catálogo de productos y servicios ({listingStats.total})</span>
+              </h2>
+              <p className="mt-0.5 text-xs text-[#6E5A58]">
+                Publica cada producto, paquete o servicio con precio, cobertura, fotos y condiciones para que aparezca en Explorar.
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -1116,21 +1155,21 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
 
         {/* Summary Counters */}
         {myListings.length > 0 && (
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#777982] tabular-nums">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#6E5A58] tabular-nums">
             <span>
-              Publicados visibles: <strong className="text-[#0B0B0D]">{listingStats.published}</strong>
+              Publicados visibles: <strong className="text-[#1F1112]">{listingStats.published}</strong>
             </span>
             <span>·</span>
             <span>
-              Pendientes: <strong className="text-[#0B0B0D]">{listingStats.pending}</strong>
+              Pendientes: <strong className="text-[#1F1112]">{listingStats.pending}</strong>
             </span>
             <span>·</span>
             <span>
-              Pausados: <strong className="text-[#0B0B0D]">{listingStats.paused}</strong>
+              Pausados: <strong className="text-[#1F1112]">{listingStats.paused}</strong>
             </span>
             <span>·</span>
             <span>
-              Borradores: <strong className="text-[#0B0B0D]">{listingStats.draft}</strong>
+              Borradores: <strong className="text-[#1F1112]">{listingStats.draft}</strong>
             </span>
           </div>
         )}
@@ -1148,7 +1187,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                 size="sm"
                 onClick={() => onViewInMarketplace(myProvider.categoryId)}
               >
-                <ExternalLink className="h-3.5 w-3.5 text-[#E50078]" />
+                <ExternalLink className="h-3.5 w-3.5 text-[#C81E2B]" />
                 <span>Ver en Explorar</span>
               </FestivaButton>
             )}
@@ -1163,9 +1202,9 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
         )}
 
         {!myProvider && (
-          <div className="rounded-xl border border-dashed border-[#D9DADF] bg-[#F2F3F6] p-5 text-center space-y-2">
-            <p className="text-sm font-bold text-[#0B0B0D]">Primero registra la ficha de tu negocio</p>
-            <p className="text-xs text-[#777982] max-w-md mx-auto">
+          <div className="rounded-xl border border-dashed border-[#E5D7D3] bg-[#FAF7F5] p-5 text-center space-y-2">
+            <p className="text-sm font-bold text-[#1F1112]">Primero registra la ficha de tu negocio</p>
+            <p className="text-xs text-[#6E5A58] max-w-md mx-auto">
               Completa el formulario "Información de tu negocio" aquí abajo y presiona guardar para habilitar la creación de publicaciones en tu catálogo.
             </p>
           </div>
@@ -1177,14 +1216,14 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
             ref={listingFormRef}
             onSubmit={handleSaveListing}
             noValidate
-            className="rounded-2xl border border-[#D9DADF] bg-[#F2F3F6] p-4 sm:p-5 space-y-5"
+            className="rounded-2xl border border-[#E5D7D3] bg-[#FAF7F5] p-4 sm:p-5 space-y-5"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D9DADF] pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E5D7D3] pb-3">
               <div>
-                <h3 className="text-base font-bold text-[#0B0B0D]">
+                <h3 className="text-base font-bold text-[#1F1112]">
                   {editingListing ? `Editar publicación: ${editingListing.title}` : 'Crear nueva publicación'}
                 </h3>
-                <p className="text-[11px] text-[#777982]">
+                <p className="text-[11px] text-[#6E5A58]">
                   Todos los campos marcados con * son obligatorios para indexarse correctamente en Explorar.
                 </p>
               </div>
@@ -1196,7 +1235,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
             {/* Title, Category, Subcategory */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <div className="sm:col-span-1">
-                <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">
+                <label className="block text-xs font-semibold text-[#1F1112] mb-1">
                   Nombre del producto o servicio *
                 </label>
                 <input
@@ -1219,7 +1258,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Categoría *</label>
+                <label className="block text-xs font-semibold text-[#1F1112] mb-1">Categoría *</label>
                 <select
                   required
                   value={listingCategory}
@@ -1244,7 +1283,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Subcategoría</label>
+                <label className="block text-xs font-semibold text-[#1F1112] mb-1">Subcategoría</label>
                 <input
                   type="text"
                   maxLength={80}
@@ -1259,7 +1298,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
             {/* Description & Keywords */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <div className="sm:col-span-2">
-                <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">
+                <label className="block text-xs font-semibold text-[#1F1112] mb-1">
                   Descripción detallada * (mín. 10 caracteres)
                 </label>
                 <textarea
@@ -1282,7 +1321,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">
+                <label className="block text-xs font-semibold text-[#1F1112] mb-1">
                   Palabras clave (separadas por coma)
                 </label>
                 <textarea
@@ -1297,13 +1336,13 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
             </div>
 
             {/* Photos via Firebase Storage */}
-            <div className="rounded-xl border border-[#D9DADF] bg-white p-4 space-y-3">
+            <div className="rounded-xl border border-[#E5D7D3] bg-white p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <p className="text-xs font-bold text-[#0B0B0D]">
+                  <p className="text-xs font-bold text-[#1F1112]">
                     Fotografías del producto o servicio ({listingImages.length}/{MAX_LISTING_IMAGES})
                   </p>
-                  <p className="text-[11px] text-[#777982]">
+                  <p className="text-[11px] text-[#6E5A58]">
                     La primera foto será la portada en Explorar. Solo JPEG, PNG o WebP de hasta 5 MB en Firebase Storage.
                   </p>
                 </div>
@@ -1323,9 +1362,9 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                   onClick={() => listingImageInputRef.current?.click()}
                 >
                   {uploadingImages ? (
-                    <Loader2 key="up-spin" className="h-3.5 w-3.5 animate-spin text-[#E50078]" />
+                    <Loader2 key="up-spin" className="h-3.5 w-3.5 animate-spin text-[#B9DFBC]" />
                   ) : (
-                    <ImagePlus key="up-idle" className="h-3.5 w-3.5 text-[#E50078]" />
+                    <ImagePlus key="up-idle" className="h-3.5 w-3.5 text-[#B9DFBC]" />
                   )}
                   <span>{uploadingImages ? 'Subiendo...' : 'Subir fotografías'}</span>
                 </FestivaButton>
@@ -1336,8 +1375,8 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                   {listingImages.map((imgUrl, idx) => (
                     <div
                       key={`${idx}_${imgUrl.slice(0, 24)}`}
-                      className={`relative overflow-hidden rounded-xl border bg-[#F2F3F6] ${
-                        idx === 0 ? 'border-2 border-[#E50078]' : 'border-[#D9DADF]'
+                      className={`relative overflow-hidden rounded-xl border bg-[#FAF7F5] ${
+                        idx === 0 ? 'border-2 border-[#C81E2B]' : 'border-[#E5D7D3]'
                       }`}
                     >
                       <div className="aspect-[4/3] w-full overflow-hidden">
@@ -1350,12 +1389,12 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                       </div>
                       <div className="flex items-center justify-between gap-1 p-1.5 bg-white text-[10px]">
                         {idx === 0 ? (
-                          <span className="font-bold text-[#E50078]">Principal</span>
+                          <span className="font-bold text-[#C81E2B]">Principal</span>
                         ) : (
                           <button
                             type="button"
                             onClick={() => handleMakePrimaryImage(idx)}
-                            className="inline-flex items-center gap-0.5 font-semibold text-[#0B0B0D] hover:text-[#E50078]"
+                            className="inline-flex items-center gap-0.5 font-semibold text-[#1F1112] hover:text-[#C81E2B]"
                           >
                             <ArrowUp className="h-3 w-3" />
                             <span>Portada</span>
@@ -1365,7 +1404,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                           type="button"
                           onClick={() => handleRemoveListingImage(idx)}
                           aria-label={`Eliminar foto ${idx + 1}`}
-                          className="p-0.5 text-[#777982] hover:text-red-700"
+                          className="p-0.5 text-[#6E5A58] hover:text-red-700"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
@@ -1374,7 +1413,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                   ))}
                 </div>
               ) : (
-                <div className="rounded-xl border border-dashed border-[#D9DADF] bg-[#F2F3F6]/60 p-4 text-center text-xs text-[#777982]">
+                <div className="rounded-xl border border-dashed border-[#E5D7D3] bg-[#FAF7F5]/60 p-4 text-center text-xs text-[#6E5A58]">
                   Aún no agregas fotos a esta publicación. Puedes subir hasta {MAX_LISTING_IMAGES} imágenes.
                 </div>
               )}
@@ -1383,7 +1422,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
             {/* Pricing & Billing Unit */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <div>
-                <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Modalidad de precio *</label>
+                <label className="block text-xs font-semibold text-[#1F1112] mb-1">Modalidad de precio *</label>
                 <select
                   value={listingPricingType}
                   onChange={(e) => setListingPricingType(e.target.value as ListingPricingType)}
@@ -1398,7 +1437,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">
+                <label className="block text-xs font-semibold text-[#1F1112] mb-1">
                   {listingPricingType === 'custom_quote'
                     ? 'Precio de referencia opcional (MXN)'
                     : listingPricingType === 'from'
@@ -1426,7 +1465,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Unidad de cobro *</label>
+                <label className="block text-xs font-semibold text-[#1F1112] mb-1">Unidad de cobro *</label>
                 <select
                   value={listingBillingUnit}
                   onChange={(e) => setListingBillingUnit(e.target.value as ListingBillingUnit)}
@@ -1444,7 +1483,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
             {/* Location & Service Areas */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <div>
-                <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Municipio o ciudad base *</label>
+                <label className="block text-xs font-semibold text-[#1F1112] mb-1">Municipio o ciudad base *</label>
                 <input
                   type="text"
                   required
@@ -1465,7 +1504,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Estado *</label>
+                <label className="block text-xs font-semibold text-[#1F1112] mb-1">Estado *</label>
                 <input
                   type="text"
                   required
@@ -1486,7 +1525,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">
+                <label className="block text-xs font-semibold text-[#1F1112] mb-1">
                   Cobertura geográfica (separada por coma)
                 </label>
                 <input
@@ -1503,7 +1542,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
             {/* Availability & Publication Status */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
               <div>
-                <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Disponibilidad *</label>
+                <label className="block text-xs font-semibold text-[#1F1112] mb-1">Disponibilidad *</label>
                 <select
                   value={listingAvailability}
                   onChange={(e) => setListingAvailability(e.target.value as ListingAvailability)}
@@ -1518,7 +1557,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Notas de disponibilidad</label>
+                <label className="block text-xs font-semibold text-[#1F1112] mb-1">Notas de disponibilidad</label>
                 <input
                   type="text"
                   maxLength={400}
@@ -1530,7 +1569,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Estado de publicación *</label>
+                <label className="block text-xs font-semibold text-[#1F1112] mb-1">Estado de publicación *</label>
                 <select
                   value={listingStatus}
                   onChange={(e) => setListingStatus(e.target.value as ListingStatus)}
@@ -1548,7 +1587,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
 
             {/* Event Types */}
             <div className="space-y-2">
-              <label className="block text-xs font-semibold text-[#0B0B0D]">
+              <label className="block text-xs font-semibold text-[#1F1112]">
                 Tipos de eventos para los que se ofrece *
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
@@ -1566,8 +1605,8 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                       }}
                       className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-left text-xs font-semibold transition-colors ${
                         selected
-                          ? 'border-[#E50078] bg-[#FDF0F6] text-[#0B0B0D]'
-                          : 'border-[#D9DADF] bg-white text-[#777982] hover:text-[#0B0B0D]'
+                          ? 'border-[#C81E2B] bg-[#FDF1F2] text-[#1F1112]'
+                          : 'border-[#E5D7D3] bg-white text-[#6E5A58] hover:text-[#1F1112]'
                       }`}
                     >
                       <span>{evType}</span>
@@ -1582,7 +1621,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
 
             {/* Contract Conditions */}
             <div>
-              <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">
+              <label className="block text-xs font-semibold text-[#1F1112] mb-1">
                 Condiciones de contratación
               </label>
               <textarea
@@ -1615,11 +1654,11 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
         {/* Listings Table / Grid */}
         {myProvider && (
           listingsLoading ? (
-            <p className="text-xs text-[#777982]">Cargando tus publicaciones...</p>
+            <p className="text-xs text-[#6E5A58]">Cargando tus publicaciones...</p>
           ) : myListings.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#D9DADF] bg-[#F2F3F6]/70 p-6 text-center space-y-3">
-              <p className="text-sm font-bold text-[#0B0B0D]">Aún no tienes productos o servicios publicados</p>
-              <p className="text-xs text-[#777982] max-w-md mx-auto">
+            <div className="rounded-xl border border-dashed border-[#E5D7D3] bg-[#FAF7F5]/70 p-6 text-center space-y-3">
+              <p className="text-sm font-bold text-[#1F1112]">Aún no tienes productos o servicios publicados</p>
+              <p className="text-xs text-[#6E5A58] max-w-md mx-auto">
                 Crea tu primera publicación con fotos, precio, cobertura y disponibilidad para aparecer en las búsquedas de Explorar.
               </p>
               {!showListingForm && !providerIsBlocked && (
@@ -1638,10 +1677,10 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                 return (
                   <div
                     key={item.id}
-                    className="rounded-2xl border border-[#D9DADF] bg-white overflow-hidden flex flex-col justify-between"
+                    className="rounded-2xl border border-[#E5D7D3] bg-white overflow-hidden flex flex-col justify-between"
                   >
                     <div className="flex gap-3.5 p-4">
-                      <div className="h-24 w-28 rounded-xl overflow-hidden border border-[#D9DADF] bg-[#F2F3F6] shrink-0">
+                      <div className="h-24 w-28 rounded-xl overflow-hidden border border-[#E5D7D3] bg-[#FAF7F5] shrink-0">
                         {item.images?.[0] ? (
                           <img
                             src={item.images[0]}
@@ -1650,7 +1689,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                             className="h-full w-full object-cover"
                           />
                         ) : (
-                          <div className="h-full w-full flex items-center justify-center text-[#777982]">
+                          <div className="h-full w-full flex items-center justify-center text-[#6E5A58]">
                             <Package className="h-6 w-6" />
                           </div>
                         )}
@@ -1658,24 +1697,24 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
 
                       <div className="flex-1 min-w-0 space-y-1">
                         <div className="flex items-start justify-between gap-2">
-                          <h3 className="text-sm font-bold text-[#0B0B0D] line-clamp-1">{item.title}</h3>
+                          <h3 className="text-sm font-bold text-[#1F1112] line-clamp-1">{item.title}</h3>
                           <FestivaStatusBadge tone={LISTING_STATUS_TONE[item.status]}>
                             {statusLabel}
                           </FestivaStatusBadge>
                         </div>
 
-                        <p className="text-[11px] text-[#777982] truncate">
+                        <p className="text-[11px] text-[#6E5A58] truncate">
                           <span>
                             {getCategoryName(item.category, activeCategories)}
                             {item.subcategory ? ` · ${item.subcategory}` : ''}
                           </span>
                         </p>
 
-                        <p className="font-mono text-xs font-extrabold text-[#E50078] tabular-nums">
+                        <p className="font-mono text-xs font-extrabold text-[#C81E2B] tabular-nums">
                           <span>{formatListingPrice(item)}</span>
                         </p>
 
-                        <p className="flex items-center gap-1 text-[11px] text-[#777982] truncate">
+                        <p className="flex items-center gap-1 text-[11px] text-[#6E5A58] truncate">
                           <MapPin className="h-3 w-3 shrink-0" />
                           <span>
                             {item.location} · {AVAILABILITY_LABELS[item.availability]}
@@ -1695,7 +1734,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                       </div>
                     </div>
 
-                    <div className="border-t border-[#F2F3F6] bg-[#F2F3F6]/60 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="border-t border-[#FAF7F5] bg-[#FAF7F5]/60 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         {!providerIsBlocked && (
                           <FestivaButton
@@ -1704,7 +1743,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                             size="sm"
                             onClick={() => startEditListing(item)}
                           >
-                            <Pencil className="h-3.5 w-3.5 text-[#E50078]" />
+                            <Pencil className="h-3.5 w-3.5 text-[#C81E2B]" />
                             <span>Editar</span>
                           </FestivaButton>
                         )}
@@ -1770,7 +1809,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                           type="button"
                           onClick={() => setConfirmDeleteListingId(item.id)}
                           aria-label={`Eliminar ${item.title}`}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-[#777982] hover:bg-red-50 hover:text-red-700 transition-colors"
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-[#6E5A58] hover:bg-red-50 hover:text-red-700 transition-colors"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                           <span>Eliminar</span>
@@ -1786,13 +1825,13 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
 
         {/* Legacy Photos One-Click Migration Helper (non-destructive) */}
         {myProvider && savedPhotos.length > 0 && (
-          <div className="rounded-xl border border-[#D9DADF] bg-[#F2F3F6] p-4 space-y-3">
+          <div className="rounded-xl border border-[#E5D7D3] bg-[#FAF7F5] p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <p className="text-xs font-bold text-[#0B0B0D]">
+                <p className="text-xs font-bold text-[#1F1112]">
                   Fotografías anteriores detectadas ({savedPhotos.length})
                 </p>
-                <p className="text-[11px] text-[#777982]">
+                <p className="text-[11px] text-[#6E5A58]">
                   Puedes convertirlas con un clic en publicaciones completas del nuevo catálogo dinámico.
                 </p>
               </div>
@@ -1801,18 +1840,18 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
               {savedPhotos.map((ph) => (
                 <div
                   key={ph.id}
-                  className="flex items-center justify-between gap-2.5 rounded-xl border border-[#D9DADF] bg-white p-2.5"
+                  className="flex items-center justify-between gap-2.5 rounded-xl border border-[#E5D7D3] bg-white p-2.5"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <img
                       src={ph.imageUrl}
                       alt={ph.title}
-                      className="h-11 w-11 rounded-lg object-cover border border-[#D9DADF] shrink-0"
+                      className="h-11 w-11 rounded-lg object-cover border border-[#E5D7D3] shrink-0"
                     />
                     <div className="min-w-0">
-                      <p className="text-xs font-bold text-[#0B0B0D] truncate">{ph.title}</p>
+                      <p className="text-xs font-bold text-[#1F1112] truncate">{ph.title}</p>
                       {typeof ph.price === 'number' && (
-                        <p className="font-mono text-[11px] text-[#E50078] tabular-nums">{formatMXN(ph.price)}</p>
+                        <p className="font-mono text-[11px] text-[#C81E2B] tabular-nums">{formatMXN(ph.price)}</p>
                       )}
                     </div>
                   </div>
@@ -1834,58 +1873,65 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
       </FestivaCard>
 
       {/* Incoming Quote Requests */}
-      <FestivaCard padding="md" className="rounded-2xl sm:p-6 space-y-4">
-        <h2 className="font-display text-xl font-bold text-[#0B0B0D] flex items-center gap-2">
-          <TrendingUp className="h-5 w-5 text-[#E50078]" />
+      <FestivaCard padding="md" className="rounded-2xl border-t-4 border-t-[#2E7D32] sm:p-6 space-y-4">
+        <h2 className="font-display text-xl font-bold text-[#1F1112] flex items-center gap-2">
+          <TrendingUp className="h-5 w-5 text-[#C81E2B]" />
           <span>Solicitudes de precio ({incomingQuotes.length})</span>
         </h2>
 
         {incomingQuotes.length === 0 ? (
-          <p className="text-sm text-[#777982]">
+          <p className="text-sm text-[#6E5A58]">
             {myProvider
               ? 'Todavía no te han pedido precios. Cuando publiques tus servicios aprobados en Explorar recibirás solicitudes aquí.'
               : 'Registra tu negocio abajo para aparecer en tu categoría y empezar a recibir solicitudes reales.'}
           </p>
         ) : (
-          <div className="divide-y divide-[#D9DADF]">
+          <div className="divide-y divide-[#E5D7D3]">
             {incomingQuotes.map((q) => {
               const badge = QUOTE_BADGE_MAP[q.status];
+              const linkedContract = contracts.find((c) => c.quoteId === q.id) || null;
               return (
                 <div key={q.id} className="py-4 space-y-3">
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                      <p className="text-xs text-[#777982]">
-                        Cliente: <strong className="text-[#0B0B0D]">{q.clientName}</strong> ·{' '}
+                      <p className="text-xs text-[#6E5A58]">
+                        Cliente: <strong className="text-[#1F1112]">{q.clientName}</strong> ·{' '}
                         {formatDateEs(q.eventDate)} · {q.estimatedGuests || '—'} invitados
                       </p>
-                      <h3 className="mt-0.5 text-base font-bold text-[#0B0B0D]">{q.eventName}</h3>
+                      <h3 className="mt-0.5 text-base font-bold text-[#1F1112]">{q.eventName}</h3>
                       {q.requestedPackage && (
-                        <p className="mt-0.5 text-xs font-semibold text-[#E50078]">
+                        <p className="mt-0.5 text-xs font-semibold text-[#C81E2B]">
                           Servicio de interés: {q.requestedPackage}
                         </p>
                       )}
-                      <p className="mt-1 text-xs text-[#777982]">Solicitud: {q.requestNotes}</p>
+                      <p className="mt-1 text-xs text-[#6E5A58]">Solicitud: {q.requestNotes}</p>
                     </div>
                     <div className="text-right space-y-1">
                       <FestivaStatusBadge tone={badge.tone}>{badge.label}</FestivaStatusBadge>
                       {typeof q.proposedAmount === 'number' && (
-                        <p className="font-mono text-base font-bold text-[#0B0B0D] tabular-nums">
+                        <p className="font-mono text-base font-bold text-[#1F1112] tabular-nums">
                           {formatMXN(q.proposedAmount)}
                         </p>
                       )}
                     </div>
                   </div>
 
-                  {(q.status === 'requested' || q.status === 'quoted') && (
+                  <HiringTimeline
+                    quote={q}
+                    contract={linkedContract}
+                    viewerRole="provider"
+                  />
+
+                  {q.status === 'requested' && (
                     <div>
                       {replyQuoteId === q.id ? (
                         <form
                           onSubmit={handleSendQuoteReply}
-                          className="rounded-2xl border border-[#D9DADF] bg-[#F2F3F6] p-4 space-y-3"
+                          className="rounded-2xl border border-[#E5D7D3] bg-[#FAF7F5] p-4 space-y-3"
                         >
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
-                              <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">
+                              <label className="block text-xs font-semibold text-[#1F1112] mb-1">
                                 Monto total (MXN)
                               </label>
                               <input
@@ -1898,7 +1944,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">
+                              <label className="block text-xs font-semibold text-[#1F1112] mb-1">
                                 Anticipo requerido (MXN)
                               </label>
                               <input
@@ -1910,7 +1956,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                               />
                             </div>
                             <div>
-                              <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">
+                              <label className="block text-xs font-semibold text-[#1F1112] mb-1">
                                 Vigencia de oferta
                               </label>
                               <input
@@ -1928,7 +1974,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                             value={proposalDetails}
                             onChange={(e) => setProposalDetails(e.target.value)}
                             placeholder="Cuéntale qué incluye tu precio, horarios y condiciones..."
-                            className="w-full rounded-xl border border-[#D9DADF] bg-white p-3 text-xs text-[#0B0B0D] focus:border-[#E50078] focus:outline-none"
+                            className="w-full rounded-xl border border-[#E5D7D3] bg-white p-3 text-xs text-[#1F1112] focus:border-[#C81E2B] focus:outline-none"
                           />
                           <div className="flex items-center gap-2">
                             <FestivaButton type="submit" variant="primary" size="sm" disabled={sendingReply}>
@@ -1947,7 +1993,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                         </form>
                       ) : (
                         <FestivaButton
-                          variant="secondary"
+                          variant="leaf"
                           size="sm"
                           onClick={() => {
                             setReplyQuoteId(q.id);
@@ -1957,12 +2003,26 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                             setValidUntil(q.validUntil || '');
                           }}
                         >
-                          <Send className="h-3.5 w-3.5 text-[#E50078]" />
-                          <span>{q.status === 'requested' ? 'Responder con precio' : 'Cambiar precio'}</span>
+                          <Send className="h-3.5 w-3.5" />
+                          <span>Responder con precio</span>
                         </FestivaButton>
                       )}
                     </div>
                   )}
+
+                  {q.status === 'quoted' && (
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-xs text-emerald-900 space-y-1">
+                      <p className="font-bold flex items-center gap-1.5">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
+                        Precio enviado y registrado
+                      </p>
+                      <p className="text-[11px] text-emerald-800">
+                        {q.proposalDetails || 'Propuesta enviada con monto acordado.'}
+                        {q.validUntil ? ` · Válida hasta ${formatDateEs(q.validUntil)}` : ''}
+                      </p>
+                    </div>
+                  )}
+
 
                   {q.status === 'hired' && (() => {
                     const linkedContract = contracts.find((c) => c.quoteId === q.id);
@@ -1974,7 +2034,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                             size="sm"
                             onClick={() => onOpenContracts?.(linkedContract.id)}
                           >
-                            <FileCheck2 className="h-3.5 w-3.5 text-[#E50078]" />
+                            <FileCheck2 className="h-3.5 w-3.5 text-[#B9DFBC]" />
                             <span>
                               Ver contrato · {linkedContract.folio} ({CONTRACT_STATUS_LABELS[linkedContract.status]})
                             </span>
@@ -2006,9 +2066,9 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                             }
                           }}
                         >
-                          <FileCheck2 className="h-3.5 w-3.5 text-[#E50078]" />
+                          <FileCheck2 className="h-3.5 w-3.5 text-[#C81E2B]" />
                           <span>
-                            {generatingForQuoteId === q.id ? 'Generando contrato...' : 'Generar contrato PDF'}
+                            {generatingForQuoteId === q.id ? 'Generando contrato...' : 'Generar contrato'}
                           </span>
                         </FestivaButton>
                       </div>
@@ -2022,11 +2082,11 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
       </FestivaCard>
 
       {/* Commercial Profile Editor */}
-      <form onSubmit={handleSaveProvider} noValidate className="festiva-card rounded-2xl p-5 sm:p-6 space-y-6">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D9DADF] pb-3">
+      <form onSubmit={handleSaveProvider} noValidate className="festiva-card rounded-2xl border-t-4 border-t-[#2E7D32] p-5 sm:p-6 space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5D7D3] pb-3">
           <div className="flex items-center gap-2">
-            <Store className="h-5 w-5 text-[#E50078]" />
-            <h2 className="font-display text-xl font-bold text-[#0B0B0D]">Información de tu negocio</h2>
+            <Store className="h-5 w-5 text-[#C81E2B]" />
+            <h2 className="font-display text-xl font-bold text-[#1F1112]">Información de tu negocio</h2>
           </div>
           {myProvider && (
             <FestivaStatusBadge
@@ -2069,7 +2129,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                 size="sm"
                 onClick={() => onViewInMarketplace(categoryId)}
               >
-                <ExternalLink className="h-3.5 w-3.5 text-[#E50078]" />
+                <ExternalLink className="h-3.5 w-3.5 text-[#C81E2B]" />
                 <span>Ver en Explorar</span>
               </FestivaButton>
             )}
@@ -2078,7 +2138,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Nombre comercial *</label>
+            <label className="block text-xs font-semibold text-[#1F1112] mb-1">Nombre comercial *</label>
             <input
               type="text"
               required
@@ -2100,7 +2160,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
             )}
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Categoría principal *</label>
+            <label className="block text-xs font-semibold text-[#1F1112] mb-1">Categoría principal *</label>
             <select
               required
               value={categoryId}
@@ -2126,7 +2186,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Ciudad *</label>
+            <label className="block text-xs font-semibold text-[#1F1112] mb-1">Ciudad *</label>
             <input
               type="text"
               required
@@ -2147,7 +2207,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
             )}
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Estado *</label>
+            <label className="block text-xs font-semibold text-[#1F1112] mb-1">Estado *</label>
             <input
               type="text"
               required
@@ -2169,7 +2229,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Zona o dirección de referencia</label>
+            <label className="block text-xs font-semibold text-[#1F1112] mb-1">Zona o dirección de referencia</label>
             <input
               type="text"
               maxLength={160}
@@ -2180,7 +2240,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Precio base desde (MXN) *</label>
+            <label className="block text-xs font-semibold text-[#1F1112] mb-1">Precio base desde (MXN) *</label>
             <input
               type="number"
               min={0}
@@ -2203,7 +2263,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
         </div>
 
         <div>
-          <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">
+          <label className="block text-xs font-semibold text-[#1F1112] mb-1">
             Descripción de tu negocio * (mín. 10 caracteres)
           </label>
           <textarea
@@ -2227,72 +2287,82 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
           )}
         </div>
 
-        {/* Cover Photo Selector + Custom Upload */}
+        {/* Real Business Cover Photo Upload (No sample photos) */}
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="block text-xs font-semibold text-[#0B0B0D]">
-              Fotografía de portada de tu negocio
-            </label>
+            <div>
+              <label className="block text-xs font-semibold text-[#1F1112]">
+                Fotografía de portada y fachada de tu negocio
+              </label>
+              <p className="text-[11px] text-[#6E5A58]">
+                Sube una fotografía real de tu local, salón, montaje o equipo de trabajo (JPG, PNG o WebP).
+              </p>
+            </div>
             <input
               ref={coverInputRef}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp"
               onChange={handleCoverFileSelected}
               className="hidden"
             />
-            <FestivaButton
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={uploadingCover}
-              onClick={() => coverInputRef.current?.click()}
-            >
-              {uploadingCover ? (
-                <Loader2 key="cover-loading" className="h-3.5 w-3.5 animate-spin text-[#E50078]" />
-              ) : (
-                <Camera key="cover-idle" className="h-3.5 w-3.5 text-[#E50078]" />
-              )}
-              <span>{uploadingCover ? 'Procesando...' : 'Subir portada propia'}</span>
-            </FestivaButton>
           </div>
 
-          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
-            <div className="h-24 w-full sm:w-40 rounded-xl overflow-hidden border border-[#D9DADF] bg-[#F2F3F6] shrink-0">
+          {coverImage ? (
+            <div className="relative rounded-2xl overflow-hidden border border-[#E5D7D3] bg-[#FAF7F5]">
               <img
-                src={coverImage || CURATED_COVERS[1].url}
-                alt="Portada seleccionada"
+                src={coverImage}
+                alt="Foto de portada de tu negocio"
                 referrerPolicy="no-referrer"
-                className="h-full w-full object-cover"
+                className="w-full h-52 sm:h-64 object-cover"
               />
-            </div>
-            <div className="flex-1 grid grid-cols-5 gap-2">
-              {CURATED_COVERS.map((cov) => (
+              <div className="absolute bottom-3 right-3 flex items-center gap-2 bg-black/65 backdrop-blur-md p-1.5 rounded-xl shadow-lg">
                 <button
-                  key={cov.id}
                   type="button"
-                  onClick={() => setCoverImage(cov.url)}
-                  title={cov.label}
-                  className={`overflow-hidden rounded-xl border-2 h-14 sm:h-16 transition-all ${
-                    coverImage === cov.url
-                      ? 'border-[#E50078] ring-2 ring-[#FDF0F6]'
-                      : 'border-transparent opacity-80 hover:opacity-100'
-                  }`}
+                  disabled={uploadingCover}
+                  onClick={() => coverInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-[#1F1112] hover:bg-white/90 transition-colors"
                 >
-                  <img
-                    src={cov.url}
-                    alt={cov.label}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover"
-                  />
+                  <Camera className="h-3.5 w-3.5 text-[#2E7D32]" />
+                  <span>{uploadingCover ? 'Subiendo...' : 'Cambiar foto'}</span>
                 </button>
-              ))}
+                <button
+                  type="button"
+                  onClick={() => setCoverImage('')}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700 transition-colors"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Quitar</span>
+                </button>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div
+              onClick={() => coverInputRef.current?.click()}
+              className="cursor-pointer rounded-2xl border-2 border-dashed border-[#E5D7D3] bg-[#FAF7F5] p-8 text-center hover:border-[#2E7D32] hover:bg-white transition-all space-y-2"
+            >
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-white border border-[#E5D7D3] shadow-xs">
+                {uploadingCover ? (
+                  <Loader2 className="h-6 w-6 animate-spin text-[#2E7D32]" />
+                ) : (
+                  <ImagePlus className="h-6 w-6 text-[#2E7D32]" />
+                )}
+              </div>
+              <div>
+                <p className="text-xs font-bold text-[#1F1112]">
+                  {uploadingCover ? 'Subiendo fotografía...' : 'Haz clic para subir la foto de tu negocio'}
+                </p>
+                <p className="text-[11px] text-[#6E5A58]">
+                  Soporta formatos JPG, PNG y WebP (hasta 5 MB). Sin fotos de muestra.
+                </p>
+              </div>
+            </div>
+          )}
         </div>
+
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">
+            <label className="block text-xs font-semibold text-[#1F1112] mb-1">
               Lista de servicios generales (uno por línea)
             </label>
             <textarea
@@ -2300,32 +2370,32 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
               value={servicesText}
               onChange={(e) => setServicesText(e.target.value)}
               placeholder={'Renta de mobiliario\nCoordinador en sitio\nIluminación cálida'}
-              className="w-full rounded-xl border border-[#D9DADF] bg-white p-3 text-xs text-[#0B0B0D] focus:border-[#E50078] focus:outline-none"
+              className="w-full rounded-xl border border-[#E5D7D3] bg-white p-3 text-xs text-[#1F1112] focus:border-[#C81E2B] focus:outline-none"
             />
           </div>
           <div className="space-y-3">
             <div>
-              <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Teléfono comercial</label>
+              <label className="block text-xs font-semibold text-[#1F1112] mb-1">Teléfono comercial</label>
               <input
                 type="tel"
                 maxLength={30}
                 value={contactPhone}
                 onChange={(e) => setContactPhone(e.target.value)}
-                className="w-full min-h-[42px] rounded-xl border border-[#D9DADF] bg-white px-3 text-xs focus:border-[#E50078] focus:outline-none"
+                className="w-full min-h-[42px] rounded-xl border border-[#E5D7D3] bg-white px-3 text-xs focus:border-[#C81E2B] focus:outline-none"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">WhatsApp</label>
+              <label className="block text-xs font-semibold text-[#1F1112] mb-1">WhatsApp</label>
               <input
                 type="tel"
                 maxLength={30}
                 value={whatsapp}
                 onChange={(e) => setWhatsapp(e.target.value)}
-                className="w-full min-h-[42px] rounded-xl border border-[#D9DADF] bg-white px-3 text-xs focus:border-[#E50078] focus:outline-none"
+                className="w-full min-h-[42px] rounded-xl border border-[#E5D7D3] bg-white px-3 text-xs focus:border-[#C81E2B] focus:outline-none"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Correo de contacto</label>
+              <label className="block text-xs font-semibold text-[#1F1112] mb-1">Correo de contacto</label>
               <input
                 type="email"
                 maxLength={160}
@@ -2337,8 +2407,8 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                     setFieldErrors((prev) => ({ ...prev, contactEmail: '' }));
                   }
                 }}
-                className={`w-full min-h-[42px] rounded-xl border bg-white px-3 text-xs focus:border-[#E50078] focus:outline-none ${
-                  fieldErrors.contactEmail ? 'border-red-500' : 'border-[#D9DADF]'
+                className={`w-full min-h-[42px] rounded-xl border bg-white px-3 text-xs focus:border-[#C81E2B] focus:outline-none ${
+                  fieldErrors.contactEmail ? 'border-red-500' : 'border-[#E5D7D3]'
                 }`}
               />
               {fieldErrors.contactEmail && (
@@ -2349,29 +2419,29 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
         </div>
 
         {/* Packages Builder */}
-        <div className="rounded-xl border border-[#D9DADF] bg-[#F2F3F6] p-4 space-y-3">
-          <h3 className="text-sm font-bold text-[#0B0B0D]">Paquetes generales ({packages.length}/12)</h3>
+        <div className="rounded-xl border border-[#E5D7D3] bg-[#FAF7F5] p-4 space-y-3">
+          <h3 className="text-sm font-bold text-[#1F1112]">Paquetes generales ({packages.length}/12)</h3>
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
             <input
               type="text"
               value={pkgName}
               onChange={(e) => setPkgName(e.target.value)}
               placeholder="Nombre paquete"
-              className="min-h-[42px] rounded-xl border border-[#D9DADF] bg-white px-3 text-xs focus:border-[#E50078] focus:outline-none"
+              className="min-h-[42px] rounded-xl border border-[#E5D7D3] bg-white px-3 text-xs focus:border-[#C81E2B] focus:outline-none"
             />
             <input
               type="number"
               value={pkgPrice || ''}
               onChange={(e) => setPkgPrice(Number(e.target.value))}
               placeholder="Precio MXN"
-              className="min-h-[42px] rounded-xl border border-[#D9DADF] bg-white px-3 text-xs tabular-nums focus:border-[#E50078] focus:outline-none"
+              className="min-h-[42px] rounded-xl border border-[#E5D7D3] bg-white px-3 text-xs tabular-nums focus:border-[#C81E2B] focus:outline-none"
             />
             <input
               type="text"
               value={pkgDesc}
               onChange={(e) => setPkgDesc(e.target.value)}
               placeholder="Descripción breve"
-              className="min-h-[42px] rounded-xl border border-[#D9DADF] bg-white px-3 text-xs focus:border-[#E50078] focus:outline-none"
+              className="min-h-[42px] rounded-xl border border-[#E5D7D3] bg-white px-3 text-xs focus:border-[#C81E2B] focus:outline-none"
             />
             <FestivaButton type="button" variant="dark" size="sm" onClick={handleAddPackage}>
               <Plus className="h-3.5 w-3.5" />
@@ -2379,17 +2449,17 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
             </FestivaButton>
           </div>
           {packages.length > 0 && (
-            <ul className="divide-y divide-[#D9DADF] bg-white rounded-xl border border-[#D9DADF] px-3.5">
+            <ul className="divide-y divide-[#E5D7D3] bg-white rounded-xl border border-[#E5D7D3] px-3.5">
               {packages.map((p, idx) => (
                 <li key={idx} className="py-2.5 flex items-center justify-between text-xs">
-                  <span className="text-[#0B0B0D]">
+                  <span className="text-[#1F1112]">
                     <strong>{p.name}</strong> · {formatMXN(p.price)}{' '}
                     {p.description ? `— ${p.description}` : ''}
                   </span>
                   <button
                     type="button"
                     onClick={() => setPackages((prev) => prev.filter((_, i) => i !== idx))}
-                    className="p-1.5 text-[#777982] hover:text-red-700"
+                    className="p-1.5 text-[#6E5A58] hover:text-red-700"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
@@ -2400,9 +2470,9 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
         </div>
 
         {/* Availability Calendar */}
-        <div className="rounded-xl border border-[#D9DADF] bg-[#F2F3F6] p-4 space-y-3">
-          <h3 className="text-sm font-bold text-[#0B0B0D] flex items-center gap-1.5">
-            <Calendar className="h-4 w-4 text-[#E50078]" />
+        <div className="rounded-xl border border-[#E5D7D3] bg-[#FAF7F5] p-4 space-y-3">
+          <h3 className="text-sm font-bold text-[#1F1112] flex items-center gap-1.5">
+            <Calendar className="h-4 w-4 text-[#C81E2B]" />
             <span>Disponibilidad y fechas bloqueadas</span>
           </h3>
           <div className="flex flex-wrap items-center gap-2">
@@ -2410,7 +2480,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
               type="date"
               value={newBlockedDate}
               onChange={(e) => setNewBlockedDate(e.target.value)}
-              className="min-h-[42px] rounded-xl border border-[#D9DADF] bg-white px-3 text-xs focus:border-[#E50078] focus:outline-none"
+              className="min-h-[42px] rounded-xl border border-[#E5D7D3] bg-white px-3 text-xs focus:border-[#C81E2B] focus:outline-none"
             />
             <FestivaButton type="button" variant="secondary" size="sm" onClick={handleAddBlockedDate}>
               <span>Bloquear fecha</span>
@@ -2421,7 +2491,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
               value={availabilityNotes}
               onChange={(e) => setAvailabilityNotes(e.target.value)}
               placeholder="Notas de horario o anticipación mínima..."
-              className="flex-1 min-w-[200px] min-h-[42px] rounded-xl border border-[#D9DADF] bg-white px-3 text-xs focus:border-[#E50078] focus:outline-none"
+              className="flex-1 min-w-[200px] min-h-[42px] rounded-xl border border-[#E5D7D3] bg-white px-3 text-xs focus:border-[#C81E2B] focus:outline-none"
             />
           </div>
           {blockedDates.length > 0 && (
@@ -2431,7 +2501,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                   key={d}
                   type="button"
                   onClick={() => setBlockedDates((prev) => prev.filter((x) => x !== d))}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#D9DADF] bg-white px-2.5 py-1 hover:bg-red-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#E5D7D3] bg-white px-2.5 py-1 hover:bg-red-50"
                 >
                   <span>{formatDateEs(d)}</span>
                   <span className="text-red-700 font-bold">×</span>

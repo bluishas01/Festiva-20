@@ -259,6 +259,31 @@ export async function uploadListingImage({
   }
 }
 
+/**
+ * Sube una fotografía de usuario o evento (perfil o portada de fiesta) a Firebase Storage.
+ * Solo admite JPEG, PNG o WebP de hasta 5 MB.
+ */
+export async function uploadUserPhoto({
+  file,
+  userId,
+  scope,
+}: {
+  file: File;
+  userId: string;
+  scope: string;
+}): Promise<UploadedListingMedia> {
+  const safeUserId = (userId || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  const safeScope = (scope || 'media').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) || 'media';
+  if (!safeUserId) {
+    throw new Error('Inicia sesión con correo verificado para subir fotografías.');
+  }
+  return uploadListingImage({
+    file,
+    providerId: safeUserId,
+    listingId: safeScope,
+  });
+}
+
 export async function deleteListingStorageFile(storagePath?: string): Promise<void> {
   if (!storagePath) return;
   try {
@@ -312,10 +337,7 @@ export function buildListingPayload(
   let resolvedStatus: ListingStatus = input.status;
   if (!isAdminUser) {
     if (resolvedStatus === 'rejected') {
-      resolvedStatus = 'pending';
-    }
-    if (!providerApproved && resolvedStatus === 'published') {
-      resolvedStatus = 'pending';
+      resolvedStatus = 'draft';
     }
   }
 

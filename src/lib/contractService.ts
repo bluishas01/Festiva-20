@@ -240,8 +240,8 @@ export async function generateContractFromQuote(params: {
       if (counterpartyUid && counterpartyUid !== 'demo') {
         batch.set(doc(collection(db, 'notifications')), {
           userId: counterpartyUid,
-          title: `Contrato pendiente de firma (${prepared.folio})`,
-          body: `${quote.eventName} · Requiere tu revisión y aceptación electrónica en FESTIVA.`,
+          title: `Contrato pendiente de firma (${prepared.folio})`.slice(0, 120),
+          body: `${quote.eventName} · Requiere tu revisión y aceptación electrónica en FESTIVA.`.slice(0, 300),
           type: 'contract',
           read: false,
           linkTab: 'contracts',
@@ -251,8 +251,8 @@ export async function generateContractFromQuote(params: {
       }
       batch.set(doc(collection(db, 'notifications')), {
         userId: params.actorUid,
-        title: `Contrato ${prepared.folio} generado`,
-        body: `Ya puedes revisar el contrato de ${quote.providerName} y registrar tu aceptación electrónica.`,
+        title: `Contrato ${prepared.folio} generado`.slice(0, 120),
+        body: `Ya puedes revisar el contrato de ${quote.providerName} y registrar tu aceptación electrónica.`.slice(0, 300),
         type: 'contract',
         read: false,
         linkTab: 'contracts',
@@ -386,12 +386,14 @@ export async function submitElectronicAcceptance(params: {
     if (counterpartyUid && counterpartyUid !== 'demo') {
       batch.set(doc(collection(db, 'notifications')), {
         userId: counterpartyUid,
-        title: otherPartyAccepted
+        title: (otherPartyAccepted
           ? `Contrato formalizado (${contract.folio})`
-          : `Tu firma pendiente en contrato ${contract.folio}`,
-        body: otherPartyAccepted
+          : `Tu firma pendiente en contrato ${contract.folio}`
+        ).slice(0, 120),
+        body: (otherPartyAccepted
           ? `Ambas partes aceptaron la versión v${contract.currentVersion}. Tu contratación está formalizada.`
-          : `${params.actorName} ya aceptó la versión v${contract.currentVersion}. Falta tu aceptación electrónica.`,
+          : `${params.actorName} ya aceptó la versión v${contract.currentVersion}. Falta tu aceptación electrónica.`
+        ).slice(0, 300),
         type: 'contract',
         read: false,
         linkTab: 'contracts',
@@ -538,8 +540,8 @@ export async function emitNewContractVersion(params: {
     if (counterpartyUid && counterpartyUid !== 'demo') {
       batch.set(doc(collection(db, 'notifications')), {
         userId: counterpartyUid,
-        title: `Nueva versión v${nextVersion} en contrato ${contract.folio}`,
-        body: `${params.actorName} actualizó las condiciones. Se requiere nueva aceptación de ambas partes.`,
+        title: `Nueva versión v${nextVersion} en contrato ${contract.folio}`.slice(0, 120),
+        body: `${params.actorName} actualizó las condiciones. Se requiere nueva aceptación de ambas partes.`.slice(0, 300),
         type: 'contract',
         read: false,
         linkTab: 'contracts',
@@ -623,7 +625,7 @@ export async function cancelContractWithSplit(params: {
     if (counterpartyUid && counterpartyUid !== 'demo') {
       batch.set(doc(collection(db, 'notifications')), {
         userId: counterpartyUid,
-        title: `Contrato cancelado (${params.contract.folio})`,
+        title: `Contrato cancelado (${params.contract.folio})`.slice(0, 120),
         body: `Se registró la cancelación y el desglose dividido de montos en FESTIVA.`,
         type: 'contract',
         read: false,
@@ -795,8 +797,8 @@ export async function promoteDraftToPending(params: {
     if (counterpartyUid && counterpartyUid !== 'demo') {
       batch.set(doc(collection(db, 'notifications')), {
         userId: counterpartyUid,
-        title: `Contrato listo para firma (${params.contract.folio})`,
-        body: `${params.contract.eventName} · Revisa el documento y registra tu aceptación.`,
+        title: `Contrato listo para firma (${params.contract.folio})`.slice(0, 120),
+        body: `${params.contract.eventName} · Revisa el documento y registra tu aceptación.`.slice(0, 300),
         type: 'contract',
         read: false,
         linkTab: 'contracts',

@@ -46,6 +46,7 @@ import { ProfileView } from './components/ProfileView';
 import { PublicInvitationPage } from './components/PublicInvitationPage';
 import { EmptyState, ErrorBanner, LoadingSkeleton } from './components/UIStates';
 import { FestivaButton } from './components/FestivaUI';
+import { AppleMiniPair, AppleSilhouettesBackground } from './components/AppleIllustrations';
 import type {
   AccountType,
   AppNotification,
@@ -117,9 +118,9 @@ function FestivaShell() {
     return parseTabFromHash(window.location.hash) || 'dashboard';
   });
   const [guestBrowseMarketplace, setGuestBrowseMarketplace] = useState(false);
-  const [guestDemoWorkspace, setGuestDemoWorkspace] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileNotifOpen, setMobileNotifOpen] = useState(false);
+  const [desktopNotifOpen, setDesktopNotifOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
   const [authModalAccountType, setAuthModalAccountType] = useState<AccountType>('client');
@@ -163,10 +164,24 @@ function FestivaShell() {
     });
   }, [clientContracts, providerContracts]);
 
+  const sortedNotifications = useMemo(() => {
+    const getSec = (ts: unknown): number => {
+      if (ts && typeof ts === 'object' && 'seconds' in ts && typeof (ts as { seconds: unknown }).seconds === 'number') {
+        return (ts as { seconds: number }).seconds;
+      }
+      return 0;
+    };
+    return [...notifications].sort((a, b) => {
+      if (a.read !== b.read) return a.read ? 1 : -1;
+      return getSec(b.createdAt) - getSec(a.createdAt);
+    });
+  }, [notifications]);
+
   const setActiveTab = (tab: AppTab) => {
     setActiveTabState(tab);
     setMobileMenuOpen(false);
     setMobileNotifOpen(false);
+    setDesktopNotifOpen(false);
     if (tab === 'admin') {
       window.history.replaceState(null, '', '/admin');
     } else {
@@ -375,7 +390,7 @@ function FestivaShell() {
   const openMarketplace = (searchQuery = '', categorySlug = 'all') => {
     setMarketplaceInitialSearch(searchQuery);
     setMarketplaceInitialCategory(categorySlug || 'all');
-    if (!user && !guestDemoWorkspace) {
+    if (!user) {
       setGuestBrowseMarketplace(true);
     } else {
       setActiveTab('marketplace');
@@ -384,7 +399,7 @@ function FestivaShell() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F2F3F6] px-4 sm:px-6 py-8">
+      <div className="min-h-screen bg-[#FAF7F5] px-4 sm:px-6 py-8">
         <div className="mx-auto max-w-6xl">
           <LoadingSkeleton variant="dashboard" label="Preparando FESTIVA..." />
         </div>
@@ -395,54 +410,57 @@ function FestivaShell() {
   // Unverified email gate for email/password signups
   if (user && !user.emailVerified) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F2F3F6] p-6">
-        <div className="festiva-card w-full max-w-md rounded-3xl p-6 sm:p-7 space-y-5">
-          <div className="flex items-center justify-between border-b border-[#D9DADF] pb-4">
-            <FestivaLogo size="md" />
-            <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDF0F6] text-[#E50078]">
-              <MailCheck className="h-5 w-5" />
-            </span>
-          </div>
-          <div>
-            <h1 className="font-display text-2xl font-extrabold text-[#0B0B0D]">Confirma tu correo</h1>
-            <p className="mt-2 text-sm text-[#777982] leading-relaxed">
-              Te mandamos un enlace a <strong className="text-[#0B0B0D]">{user.email}</strong>. Confírmalo para cuidar tu cuenta y tus planes privados.
-            </p>
-          </div>
-          {verifyMsg && (
-            <p className="rounded-xl border border-[#E50078]/25 bg-[#FDF0F6] p-3 text-xs font-medium text-[#0B0B0D]">
-              {verifyMsg}
-            </p>
-          )}
-          <div className="space-y-2.5">
-            <FestivaButton
-              variant="primary"
-              size="lg"
-              onClick={async () => {
-                const ok = await refreshVerificationStatus();
-                if (!ok) setVerifyMsg('Todavía no vemos la confirmación. Checa tu bandeja o correo no deseado.');
-              }}
-              className="w-full"
-            >
-              Ya lo confirmé
-            </FestivaButton>
-            <FestivaButton
-              variant="secondary"
-              onClick={async () => {
-                await resendVerificationEmail();
-                setVerifyMsg('Te lo volvimos a enviar.');
-              }}
-              className="w-full"
-            >
-              Enviar de nuevo
-            </FestivaButton>
-            <button
-              type="button"
-              onClick={logout}
-              className="w-full min-h-[40px] text-xs font-semibold text-[#777982] hover:text-[#E50078] transition-colors"
-            >
-              Cerrar sesión
-            </button>
+      <div className="flex min-h-screen items-center justify-center bg-[#FAF7F5] p-6">
+        <div className="festiva-card w-full max-w-md overflow-hidden rounded-3xl">
+          <div className="h-2 w-full festiva-leaf-ribbon" aria-hidden="true" />
+          <div className="p-6 sm:p-7 space-y-5">
+            <div className="flex items-center justify-between border-b border-[#E5D7D3] pb-4">
+              <FestivaLogo size="md" />
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDF1F2] text-[#C81E2B]">
+                <MailCheck className="h-5 w-5" />
+              </span>
+            </div>
+            <div>
+              <h1 className="font-display text-2xl font-extrabold text-[#1F1112]">Confirma tu correo</h1>
+              <p className="mt-2 text-sm text-[#6E5A58] leading-relaxed">
+                Te mandamos un enlace a <strong className="text-[#1F1112]">{user.email}</strong>. Confírmalo para cuidar tu cuenta y tus planes privados.
+              </p>
+            </div>
+            {verifyMsg && (
+              <p className="rounded-xl border border-[#C81E2B]/25 bg-[#FDF1F2] p-3 text-xs font-medium text-[#1F1112]">
+                {verifyMsg}
+              </p>
+            )}
+            <div className="space-y-2.5">
+              <FestivaButton
+                variant="primary"
+                size="lg"
+                onClick={async () => {
+                  const ok = await refreshVerificationStatus();
+                  if (!ok) setVerifyMsg('Todavía no vemos la confirmación. Checa tu bandeja o correo no deseado.');
+                }}
+                className="w-full"
+              >
+                Ya lo confirmé
+              </FestivaButton>
+              <FestivaButton
+                variant="secondary"
+                onClick={async () => {
+                  await resendVerificationEmail();
+                  setVerifyMsg('Te lo volvimos a enviar.');
+                }}
+                className="w-full"
+              >
+                Enviar de nuevo
+              </FestivaButton>
+              <button
+                type="button"
+                onClick={logout}
+                className="w-full min-h-[40px] text-xs font-semibold text-[#6E5A58] hover:text-[#C81E2B] transition-colors"
+              >
+                Cerrar sesión
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -450,11 +468,12 @@ function FestivaShell() {
   }
 
   // Unauthenticated Landing or Public Marketplace Browse
-  if (!user && !guestDemoWorkspace) {
+  if (!user) {
     if (guestBrowseMarketplace) {
       return (
-        <div className="min-h-screen bg-[#F2F3F6] text-[#0B0B0D] overflow-x-hidden pb-24 lg:pb-12">
-          <header className="sticky top-0 z-30 border-b border-[#D9DADF] bg-white/95 backdrop-blur-md pt-safe">
+        <div className="relative min-h-screen bg-[#FAF7F5] text-[#1F1112] overflow-x-hidden pb-24 lg:pb-12">
+          <AppleSilhouettesBackground />
+          <header className="sticky top-0 z-30 border-t-4 border-[#2E7D32] border-b border-[#E5D7D3] bg-white/95 backdrop-blur-md pt-safe">
             <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 py-3.5">
               <button
                 type="button"
@@ -463,23 +482,23 @@ function FestivaShell() {
               >
                 <FestivaLogo size="md" />
               </button>
-              <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#777982]">
+              <nav className="hidden md:flex items-center gap-6 text-sm font-medium text-[#6E5A58]">
                 <button
                   type="button"
                   onClick={() => setGuestBrowseMarketplace(false)}
-                  className="hover:text-[#0B0B0D] transition-colors whitespace-nowrap shrink-0"
+                  className="hover:text-[#1F1112] transition-colors whitespace-nowrap shrink-0"
                 >
                   Inicio
                 </button>
-                <span className="text-[#E50078] font-bold whitespace-nowrap shrink-0">Explorar</span>
+                <span className="text-[#C81E2B] font-bold whitespace-nowrap shrink-0">Explorar</span>
                 <button
                   type="button"
                   onClick={() => {
-                    setGuestBrowseMarketplace(false);
-                    setGuestDemoWorkspace(true);
-                    setActiveTab('events');
+                    setAuthModalMode('login');
+                    setAuthModalAccountType('client');
+                    setAuthModalOpen(true);
                   }}
-                  className="hover:text-[#0B0B0D] transition-colors whitespace-nowrap shrink-0"
+                  className="hover:text-[#1F1112] transition-colors whitespace-nowrap shrink-0"
                 >
                   Mis fiestas
                 </button>
@@ -519,12 +538,12 @@ function FestivaShell() {
           {/* 4-tab mobile bottom bar for guest marketplace */}
           <nav
             aria-label="Navegación móvil"
-            className="no-print fixed bottom-0 left-0 right-0 z-40 grid grid-cols-4 border-t border-[#D9DADF] bg-white/95 backdrop-blur-md pb-safe lg:hidden"
+            className="no-print fixed bottom-0 left-0 right-0 z-40 grid grid-cols-4 border-t border-[#E5D7D3] bg-white/95 backdrop-blur-md pb-safe lg:hidden"
           >
             <button
               type="button"
               onClick={() => setGuestBrowseMarketplace(false)}
-              className="flex min-h-[60px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium text-[#777982] hover:text-[#0B0B0D]"
+              className="flex min-h-[60px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium text-[#6E5A58] hover:text-[#1F1112]"
             >
               <Home className="h-5 w-5" />
               <span>Inicio</span>
@@ -532,7 +551,7 @@ function FestivaShell() {
             <button
               type="button"
               onClick={() => {}}
-              className="flex min-h-[60px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-bold text-[#E50078]"
+              className="flex min-h-[60px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-bold text-[#C81E2B]"
             >
               <MapPin className="h-5 w-5" />
               <span>Explorar</span>
@@ -540,11 +559,11 @@ function FestivaShell() {
             <button
               type="button"
               onClick={() => {
-                setGuestBrowseMarketplace(false);
-                setGuestDemoWorkspace(true);
-                setActiveTab('events');
+                setAuthModalMode('login');
+                setAuthModalAccountType('client');
+                setAuthModalOpen(true);
               }}
-              className="flex min-h-[60px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium text-[#777982] hover:text-[#0B0B0D]"
+              className="flex min-h-[60px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium text-[#6E5A58] hover:text-[#1F1112]"
             >
               <CalendarDays className="h-5 w-5" />
               <span>Mis fiestas</span>
@@ -556,7 +575,7 @@ function FestivaShell() {
                 setAuthModalAccountType('client');
                 setAuthModalOpen(true);
               }}
-              className="flex min-h-[60px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium text-[#777982] hover:text-[#0B0B0D]"
+              className="flex min-h-[60px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium text-[#6E5A58] hover:text-[#1F1112]"
             >
               <User className="h-5 w-5" />
               <span>Perfil</span>
@@ -584,10 +603,6 @@ function FestivaShell() {
             setAuthModalOpen(true);
           }}
           onExploreMarketplace={(q, cat) => openMarketplace(q || '', cat || 'all')}
-          onExploreDemoWorkspace={() => {
-            setGuestDemoWorkspace(true);
-            setActiveTab('events');
-          }}
         />
         <AuthModal
           isOpen={authModalOpen}
@@ -600,7 +615,7 @@ function FestivaShell() {
     );
   }
 
-  const isDemoSession = !user;
+  const isDemoSession = false;
   const unreadNotifsCount = notifications.filter((n) => !n.read).length;
 
   const isProviderMode =
@@ -644,6 +659,31 @@ function FestivaShell() {
       handleFirestoreError(err, OperationType.UPDATE, `notifications/${notifId}`);
     }
   }
+
+  const handleOpenNotification = (n: AppNotification) => {
+    if (!n.read) {
+      handleMarkNotifRead(n.id);
+    }
+    setMobileNotifOpen(false);
+    setDesktopNotifOpen(false);
+    if (n.contractId || n.linkTab === 'contracts') {
+      openContractsTab(n.contractId);
+      return;
+    }
+    if (n.linkTab === 'provider') {
+      setActiveTab('provider');
+      return;
+    }
+    if (n.linkTab === 'quotes' || n.linkTab === 'cotizaciones') {
+      setActiveTab(isProviderMode ? 'provider' : 'quotes');
+      return;
+    }
+    if (n.linkTab && n.linkTab in TAB_HASH_MAP) {
+      setActiveTab(n.linkTab as AppTab);
+      return;
+    }
+    setActiveTab(isProviderMode ? 'provider' : 'quotes');
+  };
 
   const triggerCreateEvent = (defaultCategory?: string) => {
     setRequestedCategory(defaultCategory || null);
@@ -704,50 +744,88 @@ function FestivaShell() {
       ];
 
   return (
-    <div className="min-h-screen bg-[#F2F3F6] text-[#0B0B0D] flex flex-col lg:flex-row overflow-x-hidden">
-      {/* Desktop Sidebar */}
-      <aside className="no-print hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 border-r border-[#D9DADF] bg-white px-4 py-6 justify-between overflow-y-auto">
+    <div className="relative min-h-screen bg-[#FAF7F5] text-[#1F1112] flex flex-col lg:flex-row overflow-x-hidden">
+      <AppleSilhouettesBackground />
+      {/* Desktop Sidebar with Green Leaf crown at the very top */}
+      <aside className="no-print hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 border-t-4 border-[#2E7D32] border-r border-[#E5D7D3] bg-white/90 backdrop-blur-md px-4 py-5 justify-between overflow-y-auto z-20">
         <div className="space-y-6">
-          <div className="px-2">
+          <div className="px-2 flex items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => {
-                if (isDemoSession) {
-                  setGuestDemoWorkspace(false);
-                } else {
-                  setActiveTab('dashboard');
-                }
-              }}
+              onClick={() => setActiveTab('dashboard')}
               className="text-left"
             >
               <FestivaLogo size="md" showTagline />
             </button>
-            {profile?.accountType === 'both' && (
-              <div className="mt-3 rounded-xl bg-[#F2F3F6] p-1.5 text-xs">
-                <p className="font-bold text-[#0B0B0D] mb-1 px-1">Modo activo</p>
-                <div className="grid grid-cols-2 gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setActiveRoleView('organizer')}
-                    className={`py-1 px-2 rounded-lg font-bold transition-all text-center ${
-                      activeRoleView === 'organizer' ? 'bg-[#0B0B0D] text-white' : 'text-[#777982] hover:text-[#0B0B0D]'
-                    }`}
-                  >
-                    Organizador
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setActiveRoleView('provider')}
-                    className={`py-1 px-2 rounded-lg font-bold transition-all text-center ${
-                      activeRoleView === 'provider' ? 'bg-[#0B0B0D] text-white' : 'text-[#777982] hover:text-[#0B0B0D]'
-                    }`}
-                  >
-                    Proveedor
-                  </button>
-                </div>
-              </div>
+            {user && (
+              <button
+                type="button"
+                onClick={() => setDesktopNotifOpen((v) => !v)}
+                className="relative inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#E5D7D3] bg-white text-[#1F1112] hover:bg-[#FDF1F2] transition-colors"
+                aria-label="Notificaciones"
+                title="Notificaciones"
+              >
+                <Bell className="h-4 w-4" />
+                {unreadNotifsCount > 0 && (
+                  <span className="absolute -right-1 -top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#C81E2B] px-1 text-[10px] font-bold text-white">
+                    {unreadNotifsCount > 9 ? '9+' : unreadNotifsCount}
+                  </span>
+                )}
+              </button>
             )}
           </div>
+
+          {user && desktopNotifOpen && (
+            <div className="rounded-2xl border border-[#E5D7D3] bg-[#FAF7F5] p-3 space-y-2 shadow-sm">
+              <div className="flex items-center justify-between border-b border-[#E5D7D3] pb-1.5">
+                <p className="text-xs font-bold text-[#1F1112]">
+                  Notificaciones ({sortedNotifications.length})
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setDesktopNotifOpen(false)}
+                  className="text-[#6E5A58] hover:text-[#1F1112]"
+                  aria-label="Cerrar notificaciones"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+              {sortedNotifications.length === 0 ? (
+                <p className="text-[11px] text-[#6E5A58] py-1">
+                  Sin notificaciones por ahora. Aquí verás cotizaciones, contrataciones y contratos.
+                </p>
+              ) : (
+                <ul className="max-h-64 overflow-y-auto divide-y divide-[#E5D7D3] text-[11px]">
+                  {sortedNotifications.slice(0, 12).map((n) => (
+                    <li
+                      key={n.id}
+                      className={`py-2 flex items-start justify-between gap-2 ${
+                        n.read ? 'opacity-70' : 'bg-white/80 rounded-lg px-1.5'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => handleOpenNotification(n)}
+                        className="text-left flex-1 min-w-0"
+                      >
+                        <p className="font-bold text-[#1F1112] leading-snug">{n.title}</p>
+                        <p className="text-[#6E5A58] leading-snug line-clamp-2">{n.body}</p>
+                      </button>
+                      {!n.read && (
+                        <button
+                          type="button"
+                          onClick={() => handleMarkNotifRead(n.id)}
+                          className="shrink-0 text-[10px] font-bold text-[#C81E2B] hover:underline"
+                        >
+                          Leída
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           <nav className="space-y-1" aria-label="Navegación principal">
             {primaryNavItems.map((item) => {
@@ -766,20 +844,20 @@ function FestivaShell() {
                   }}
                   className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
                     active
-                      ? 'bg-[#FDF0F6] text-[#0B0B0D] font-bold'
-                      : 'text-[#777982] hover:bg-[#F2F3F6] hover:text-[#0B0B0D]'
+                      ? 'bg-[#FDF1F2] text-[#9E1420] font-bold'
+                      : 'text-[#6E5A58] hover:bg-[#FAF7F5] hover:text-[#1F1112]'
                   }`}
                 >
-                  <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#E50078]' : 'text-[#777982]'}`} />
+                  <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#C81E2B]' : 'text-[#6E5A58]'}`} />
                   <span className="flex-1 text-left">{item.label}</span>
-                  {active && <span className="h-1.5 w-1.5 rounded-full bg-[#E50078]" aria-hidden="true" />}
+                  {active && <span className="h-2 w-2 rounded-full bg-[#2E7D32]" aria-hidden="true" />}
                 </button>
               );
             })}
           </nav>
 
-          <div className="border-t border-[#D9DADF] pt-4">
-            <p className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#777982]">
+          <div className="border-t border-[#E5D7D3] pt-4">
+            <p className="px-3 mb-2 text-[11px] font-semibold uppercase tracking-[0.05em] text-[#2E7D32]">
               {isProviderMode ? 'Organizar evento' : 'Herramientas'}
             </p>
             <nav className="space-y-1" aria-label="Herramientas secundarias">
@@ -793,13 +871,13 @@ function FestivaShell() {
                     onClick={() => setActiveTab(item.id)}
                     className={`flex min-h-[40px] w-full items-center gap-3 rounded-xl px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap ${
                       active
-                        ? 'bg-[#FDF0F6] text-[#0B0B0D] font-bold'
-                        : 'text-[#777982] hover:bg-[#F2F3F6] hover:text-[#0B0B0D]'
+                        ? 'bg-[#FDF1F2] text-[#9E1420] font-bold'
+                        : 'text-[#6E5A58] hover:bg-[#FAF7F5] hover:text-[#1F1112]'
                     }`}
                   >
-                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#E50078]' : 'text-[#777982]'}`} />
+                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#C81E2B]' : 'text-[#6E5A58]'}`} />
                     <span className="flex-1 text-left">{item.label}</span>
-                    {active && <span className="h-1.5 w-1.5 rounded-full bg-[#E50078]" aria-hidden="true" />}
+                    {active && <span className="h-2 w-2 rounded-full bg-[#2E7D32]" aria-hidden="true" />}
                   </button>
                 );
               })}
@@ -807,54 +885,44 @@ function FestivaShell() {
           </div>
         </div>
 
-        <div className="space-y-3 border-t border-[#D9DADF] pt-4 mt-4">
+        <div className="space-y-3 border-t border-[#E5D7D3] pt-4 mt-4">
+          <div className="flex items-center justify-center py-1">
+            <AppleMiniPair className="h-10 w-14" />
+          </div>
           <PWAInstallButton variant="full" />
-          {user ? (
+          {user && (
             <>
-              <div className="px-2">
-                <p className="text-xs font-bold text-[#0B0B0D] truncate">
-                  {profile?.displayName || user.displayName || 'Usuario'}
-                </p>
-                <p className="text-[11px] text-[#777982] truncate">{user.email}</p>
+              <div className="px-2 flex items-center gap-2.5">
+                {(profile?.photoURL || user.photoURL) && (
+                  <img
+                    src={profile?.photoURL || user.photoURL || ''}
+                    alt={profile?.displayName || user.displayName || 'Usuario'}
+                    referrerPolicy="no-referrer"
+                    className="h-8 w-8 rounded-full object-cover border border-[#E5D7D3] shrink-0"
+                  />
+                )}
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#1F1112] truncate">
+                    {profile?.displayName || user.displayName || 'Usuario'}
+                  </p>
+                  <p className="text-[11px] text-[#6E5A58] truncate">{user.email}</p>
+                </div>
               </div>
               <button
                 type="button"
                 onClick={logout}
-                className="flex min-h-[40px] w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-[#E50078] hover:bg-[#FDF0F6] transition-colors"
+                className="flex min-h-[40px] w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-[#C81E2B] hover:bg-[#FDF1F2] transition-colors"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 Cerrar sesión
               </button>
             </>
-          ) : (
-            <div className="space-y-2">
-              <FestivaButton
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  setAuthModalMode('login');
-                  setAuthModalAccountType('client');
-                  setAuthModalOpen(true);
-                }}
-                className="w-full min-h-[42px]"
-              >
-                <LogIn className="h-3.5 w-3.5" />
-                Iniciar sesión
-              </FestivaButton>
-              <button
-                type="button"
-                onClick={() => setGuestDemoWorkspace(false)}
-                className="flex min-h-[36px] w-full items-center justify-center rounded-xl text-xs font-medium text-[#777982] hover:text-[#0B0B0D] transition-colors"
-              >
-                Volver al inicio
-              </button>
-            </div>
           )}
         </div>
       </aside>
 
-      {/* Mobile Compact Header */}
-      <header className="no-print sticky top-0 z-30 flex lg:hidden min-h-[56px] items-center justify-between border-b border-[#D9DADF] bg-[#F2F3F6]/95 px-4 pt-safe backdrop-blur-md">
+      {/* Mobile Compact Header with Green Leaf Top */}
+      <header className="no-print sticky top-0 z-30 flex lg:hidden min-h-[56px] items-center justify-between border-t-4 border-[#2E7D32] border-b border-[#E5D7D3] bg-white/95 px-4 pt-safe backdrop-blur-md">
         <button
           type="button"
           onClick={() => setActiveTab('dashboard')}
@@ -864,71 +932,84 @@ function FestivaShell() {
         </button>
         <div className="relative flex items-center gap-2">
           <PWAInstallButton variant="compact" />
-          <button
-            type="button"
-            onClick={() => setMobileNotifOpen((v) => !v)}
-            className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#D9DADF] bg-white text-[#0B0B0D] shadow-[0_1px_2px_rgba(11,11,13,0.04)] hover:bg-[#E8E9EE]/60 transition-colors"
-            aria-label="Notificaciones y herramientas"
-          >
-            <Bell className="h-4 w-4" />
-            {unreadNotifsCount > 0 && (
-              <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-[#E50078]" />
-            )}
-          </button>
+          {user && (
+            <button
+              type="button"
+              onClick={() => setMobileNotifOpen((v) => !v)}
+              className="relative inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E5D7D3] bg-white text-[#1F1112] shadow-[0_1px_2px_rgba(110,18,25,0.04)] hover:bg-[#FDF1F2] transition-colors"
+              aria-label="Notificaciones"
+            >
+              <Bell className="h-4 w-4" />
+              {unreadNotifsCount > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#C81E2B] px-1 text-[10px] font-bold text-white">
+                  {unreadNotifsCount > 9 ? '9+' : unreadNotifsCount}
+                </span>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
-            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#D9DADF] bg-white text-[#0B0B0D] shadow-[0_1px_2px_rgba(11,11,13,0.04)] hover:bg-[#E8E9EE]/60 transition-colors"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-[#E5D7D3] bg-white text-[#1F1112] shadow-[0_1px_2px_rgba(110,18,25,0.04)] hover:bg-[#FDF1F2] transition-colors"
             aria-label="Abrir herramientas"
           >
             <Menu className="h-4 w-4" />
           </button>
 
-          {mobileNotifOpen && (
-            <div className="absolute right-0 top-12 z-40 w-72 rounded-2xl border border-[#D9DADF] bg-white p-3.5 shadow-xl space-y-2.5">
-              <div className="flex items-center justify-between border-b border-[#D9DADF] pb-2">
-                <p className="text-xs font-bold text-[#0B0B0D]">Notificaciones ({notifications.length})</p>
-                <button
-                  type="button"
-                  onClick={() => setMobileNotifOpen(false)}
-                  className="text-[#777982] hover:text-[#0B0B0D]"
-                  aria-label="Cerrar notificaciones"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              {notifications.length === 0 ? (
-                <p className="text-xs text-[#777982] py-2">
-                  No tienes notificaciones nuevas. Aquí verás cotizaciones y respuestas.
-                </p>
-              ) : (
-                <ul className="max-h-56 overflow-y-auto divide-y divide-[#D9DADF] text-xs">
-                  {notifications.slice(0, 6).map((n) => (
-                    <li key={n.id} className="py-2 flex items-start justify-between gap-2">
-                      <div>
-                        <p className="font-semibold text-[#0B0B0D]">{n.title}</p>
-                        <p className="text-[#777982]">{n.body}</p>
-                      </div>
-                      {!n.read && (
+          {user && mobileNotifOpen && (
+            <div className="absolute right-0 top-12 z-40 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl border border-[#E5D7D3] bg-white shadow-xl">
+              <div className="h-1.5 w-full festiva-leaf-ribbon" aria-hidden="true" />
+              <div className="p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between border-b border-[#E5D7D3] pb-2">
+                  <p className="text-xs font-bold text-[#1F1112]">Notificaciones ({sortedNotifications.length})</p>
+                  <button
+                    type="button"
+                    onClick={() => setMobileNotifOpen(false)}
+                    className="text-[#6E5A58] hover:text-[#1F1112]"
+                    aria-label="Cerrar notificaciones"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                {sortedNotifications.length === 0 ? (
+                  <p className="text-xs text-[#6E5A58] py-2">
+                    No tienes notificaciones nuevas. Aquí verás cotizaciones, contrataciones y contratos.
+                  </p>
+                ) : (
+                  <ul className="max-h-64 overflow-y-auto divide-y divide-[#E5D7D3] text-xs">
+                    {sortedNotifications.slice(0, 12).map((n) => (
+                      <li key={n.id} className={`py-2 flex items-start justify-between gap-2 ${n.read ? 'opacity-70' : ''}`}>
                         <button
                           type="button"
-                          onClick={() => handleMarkNotifRead(n.id)}
-                          className="shrink-0 text-[11px] font-bold text-[#E50078]"
+                          onClick={() => handleOpenNotification(n)}
+                          className="text-left flex-1 min-w-0"
                         >
-                          Leída
+                          <p className="font-semibold text-[#1F1112]">{n.title}</p>
+                          <p className="text-[#6E5A58] line-clamp-2">{n.body}</p>
                         </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <button
-                type="button"
-                onClick={() => setActiveTab(isProviderMode ? 'provider' : 'quotes')}
-                className="w-full rounded-xl bg-[#0B0B0D] py-2 text-xs font-bold text-white"
-              >
-                {isProviderMode ? 'Ir a Mi portal' : 'Ver mis cotizaciones'}
-              </button>
+                        {!n.read ? (
+                          <button
+                            type="button"
+                            onClick={() => handleMarkNotifRead(n.id)}
+                            className="shrink-0 text-[11px] font-bold text-[#C81E2B]"
+                          >
+                            Leída
+                          </button>
+                        ) : (
+                          <span className="shrink-0 text-[10px] text-[#6E5A58]">Vista</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setActiveTab(isProviderMode ? 'provider' : 'quotes')}
+                  className="w-full rounded-xl bg-[#C81E2B] py-2 text-xs font-bold text-white hover:bg-[#A11520]"
+                >
+                  {isProviderMode ? 'Ir a Mi portal' : 'Ver mis cotizaciones'}
+                </button>
+              </div>
             </div>
           )}
         </div>
@@ -1027,18 +1108,22 @@ function FestivaShell() {
                 setAuthModalOpen(true);
               }}
               onQuoteCreated={() => setActiveTab('quotes')}
+              onOpenContracts={openContractsTab}
+              onEventCreated={(newEventId) => setSelectedEventId(newEventId)}
             />
           )}
 
           {activeTab === 'quotes' &&
             (user ? (
               <QuotesHub
-                quotes={clientQuotes}
+                quotes={isProviderMode ? providerQuotes : clientQuotes}
                 contracts={allContracts}
                 events={events}
                 providers={approvedProviders}
+                viewerRole={isProviderMode ? 'provider' : 'client'}
                 onNavigateMarketplace={() => openMarketplace('', 'all')}
                 onOpenContracts={openContractsTab}
+                onOpenProviderPortal={() => setActiveTab('provider')}
               />
             ) : (
               <EmptyState
@@ -1159,25 +1244,25 @@ function FestivaShell() {
       {/* Mobile Tools Bottom Sheet Drawer */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end bg-[#0B0B0D]/45 backdrop-blur-xs"
+          className="fixed inset-0 z-50 lg:hidden flex flex-col justify-end bg-[#1F1112]/45 backdrop-blur-xs"
           onClick={() => setMobileMenuOpen(false)}
         >
           <div
-            className="rounded-t-3xl border-t border-[#D9DADF] bg-white px-5 pt-3 pb-8 pb-safe max-h-[84vh] overflow-y-auto shadow-2xl"
+            className="overflow-hidden rounded-t-3xl border-t-4 border-[#2E7D32] bg-white px-5 pt-3 pb-8 pb-safe max-h-[84vh] overflow-y-auto shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[#D9DADF]" />
-            <div className="flex items-center justify-between pb-3 border-b border-[#D9DADF]">
+            <div className="mx-auto mb-3 h-1.5 w-10 rounded-full bg-[#E5D7D3]" />
+            <div className="flex items-center justify-between pb-3 border-b border-[#E5D7D3]">
               <div>
                 <FestivaLogo size="sm" />
-                <p className="mt-1 text-xs text-[#777982]">
-                  {user ? user.email : 'Modo de ejemplo'}
+                <p className="mt-1 text-xs text-[#6E5A58]">
+                  {user?.email || ''}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
-                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[#777982] hover:bg-[#F2F3F6] hover:text-[#0B0B0D]"
+                className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-[#6E5A58] hover:bg-[#FAF7F5] hover:text-[#1F1112]"
                 aria-label="Cerrar menú"
               >
                 <X className="h-5 w-5" />
@@ -1202,23 +1287,23 @@ function FestivaShell() {
                     }}
                     className={`flex min-h-[48px] items-center gap-2.5 rounded-xl border px-3 py-2.5 text-left text-xs font-semibold transition-colors ${
                       active
-                        ? 'border-[#E50078] bg-[#FDF0F6] text-[#0B0B0D]'
-                        : 'border-[#D9DADF] bg-[#F2F3F6]/70 text-[#0B0B0D]'
+                        ? 'border-[#C81E2B] bg-[#FDF1F2] text-[#1F1112]'
+                        : 'border-[#E5D7D3] bg-[#FAF7F5] text-[#1F1112]'
                     }`}
                   >
-                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#E50078]' : 'text-[#777982]'}`} />
+                    <Icon className={`h-4 w-4 shrink-0 ${active ? 'text-[#C81E2B]' : 'text-[#6E5A58]'}`} />
                     <span className="truncate">{item.label}</span>
                   </button>
                 );
               })}
             </div>
 
-            <div className="mt-5 pt-4 border-t border-[#D9DADF]">
+            <div className="mt-5 pt-4 border-t border-[#E5D7D3]">
               {user ? (
                 <button
                   type="button"
                   onClick={logout}
-                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#E50078]/30 bg-[#FDF0F6] px-4 py-2 text-xs font-bold text-[#E50078]"
+                  className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-[#C81E2B]/30 bg-[#FDF1F2] px-4 py-2 text-xs font-bold text-[#C81E2B]"
                 >
                   <LogOut className="h-4 w-4" />
                   Cerrar sesión
@@ -1246,7 +1331,7 @@ function FestivaShell() {
       {/* Exact 4-Tab Mobile Bottom Thumb-Zone Bar */}
       <nav
         aria-label="Navegación móvil"
-        className="no-print fixed bottom-0 left-0 right-0 z-40 grid grid-cols-4 border-t border-[#D9DADF] bg-white/95 backdrop-blur-md pb-safe lg:hidden"
+        className="no-print fixed bottom-0 left-0 right-0 z-40 grid grid-cols-4 border-t border-[#E5D7D3] bg-white/95 backdrop-blur-md pb-safe lg:hidden"
       >
         {mobileBottomTabs.map((item) => {
           const Icon = item.icon;
@@ -1262,7 +1347,7 @@ function FestivaShell() {
                 }
               }}
               className={`flex min-h-[60px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold transition-colors ${
-                item.isActive ? 'text-[#E50078]' : 'text-[#777982] hover:text-[#0B0B0D]'
+                item.isActive ? 'text-[#C81E2B]' : 'text-[#6E5A58] hover:text-[#1F1112]'
               }`}
             >
               <Icon className="h-5 w-5" />

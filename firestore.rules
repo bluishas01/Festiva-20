@@ -333,7 +333,7 @@ service cloud.firestore {
 
     function isValidNotification(data) {
       return data.keys().hasAll(['userId', 'title', 'body', 'type', 'read', 'createdAt'])
-        && data.keys().hasOnly(['userId', 'title', 'body', 'type', 'read', 'linkTab', 'contractId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'title', 'body', 'type', 'read', 'linkTab', 'contractId', 'quoteId', 'createdAt'])
         && isValidId(data.userId)
         && isStr(data.title, 1, 120)
         && isStr(data.body, 1, 300)
@@ -341,6 +341,7 @@ service cloud.firestore {
         && data.read is bool
         && (!('linkTab' in data) || isStr(data.linkTab, 0, 40))
         && (!('contractId' in data) || isStr(data.contractId, 0, 128))
+        && (!('quoteId' in data) || isStr(data.quoteId, 0, 128))
         && data.createdAt is timestamp;
     }
 
@@ -765,6 +766,7 @@ service cloud.firestore {
           && (
             isAdmin() || (
               existing().ownerId == request.auth.uid
+              && exists(/databases/$(database)/documents/providers/$(providerId))
               && get(/databases/$(database)/documents/providers/$(providerId)).data.approvalStatus != 'suspended'
               && incoming().moderationStatus == existing().moderationStatus
               && incoming().diff(existing()).affectedKeys().hasOnly(['categoryId', 'title', 'description', 'price', 'imageUrl', 'updatedAt'])
@@ -797,11 +799,9 @@ service cloud.firestore {
         );
     }
 
-    function listingProviderUpdateValid(inData, exData) {
+    function listingProviderUpdateMatches(inData, exData) {
       let prov = get(/databases/$(database)/documents/providers/$(exData.providerId)).data;
-      return exData.ownerId == request.auth.uid
-        && exists(/databases/$(database)/documents/providers/$(exData.providerId))
-        && prov.ownerId == request.auth.uid
+      return prov.ownerId == request.auth.uid
         && prov.approvalStatus != 'suspended'
         && prov.approvalStatus != 'rejected'
         && inData.status != 'rejected'
@@ -826,6 +826,12 @@ service cloud.firestore {
           'location', 'state', 'serviceAreas', 'eventTypes',
           'availability', 'availabilityNotes', 'contractConditions', 'status', 'updatedAt'
         ]);
+    }
+
+    function listingProviderUpdateValid(inData, exData) {
+      return exData.ownerId == request.auth.uid
+        && exists(/databases/$(database)/documents/providers/$(exData.providerId))
+        && listingProviderUpdateMatches(inData, exData);
     }
 
     function canCreateProviderListing(inData, listingId) {
@@ -871,7 +877,10 @@ service cloud.firestore {
         && isValidId(quoteId)
         && isValidQuote(incoming())
         && incoming().clientId == request.auth.uid
-        && incoming().status == 'requested'
+        && (
+          incoming().status == 'requested' ||
+          (incoming().status == 'hired' && ('proposedAmount' in incoming()) && incoming().proposedAmount is number && incoming().proposedAmount > 0)
+        )
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && exists(/databases/$(database)/documents/events/$(incoming().eventId))
@@ -910,7 +919,10 @@ service cloud.firestore {
             )
           )
         );
-      allow delete: if isValidId(quoteId) && isAdmin();
+      allow delete: if isValidId(quoteId) && (
+        isAdmin() ||
+        (isVerifiedUser() && existing().clientId == request.auth.uid && existing().status != 'hired' && ('validUntil' in existing()) && existing().validUntil != '')
+      );
     }
 
     // 6. Public Digital Invitations & RSVPs
@@ -970,17 +982,33 @@ service cloud.firestore {
       allow delete: if isValidId(txId) && isAdmin();
     }
 
-    // 8. Notifications (allows verified counterparty contract notifications)
+    // 8. Notifications (allows verified counterparty contract & quote notifications)
+    function contractPartiesMatch(contractId, targetUserId) {
+      let ct = get(/databases/$(database)/documents/contracts/$(contractId)).data;
+      return (ct.clientId == request.auth.uid && targetUserId == ct.providerOwnerId) ||
+        (ct.providerOwnerId == request.auth.uid && targetUserId == ct.clientId);
+    }
+
     function isCounterpartyContractNotif(inData) {
-      let ct = get(/databases/$(database)/documents/contracts/$(inData.contractId)).data;
       return inData.type == 'contract'
         && ('contractId' in inData)
         && isValidId(inData.contractId)
         && exists(/databases/$(database)/documents/contracts/$(inData.contractId))
-        && (
-          (ct.clientId == request.auth.uid && inData.userId == ct.providerOwnerId) ||
-          (ct.providerOwnerId == request.auth.uid && inData.userId == ct.clientId)
-        );
+        && contractPartiesMatch(inData.contractId, inData.userId);
+    }
+
+    function quotePartiesMatch(quoteId, targetUserId) {
+      let q = get(/databases/$(database)/documents/quotes/$(quoteId)).data;
+      return (q.clientId == request.auth.uid && targetUserId == q.providerOwnerId) ||
+        (q.providerOwnerId == request.auth.uid && targetUserId == q.clientId);
+    }
+
+    function isCounterpartyQuoteNotif(inData) {
+      return inData.type == 'quote'
+        && ('quoteId' in inData)
+        && isValidId(inData.quoteId)
+        && exists(/databases/$(database)/documents/quotes/$(inData.quoteId))
+        && quotePartiesMatch(inData.quoteId, inData.userId);
     }
 
     match /notifications/{notifId} {
@@ -993,7 +1021,8 @@ service cloud.firestore {
         && (
           request.resource.data.userId == request.auth.uid ||
           isAdmin() ||
-          isCounterpartyContractNotif(request.resource.data)
+          isCounterpartyContractNotif(request.resource.data) ||
+          isCounterpartyQuoteNotif(request.resource.data)
         );
       allow update: if isVerifiedUser()
         && isValidId(notifId)
@@ -1038,8 +1067,10 @@ service cloud.firestore {
       allow get: if isValidId(logId) && isAdmin();
       allow list: if isAdmin();
       allow create: if isValidId(logId) && isAdmin() && isValidAdminLog(incoming()) && incoming().adminUid == request.auth.uid && incoming().createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isValidId(logId) && isAdmin();
     }
+
 
     // 12. Digital Contracts (Strict participant isolation & post-acceptance immutability)
     function contractMatchesQuote(inData) {

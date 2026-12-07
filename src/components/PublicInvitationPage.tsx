@@ -5,6 +5,7 @@ import { CalendarDays, Clock, MapPin, CheckCircle2, Share2, ArrowLeft } from 'lu
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { formatDateEs, type DigitalInvitation } from '../types/festiva';
 import { LoadingSkeleton } from './UIStates';
+import { AppleDrawing, AppleMiniPair } from './AppleIllustrations';
 
 interface PublicInvitationPageProps {
   inviteId: string;
@@ -13,28 +14,28 @@ interface PublicInvitationPageProps {
 
 const THEME_STYLES: Record<DigitalInvitation['inviteTheme'], { bg: string; card: string; accent: string; btn: string; text: string; muted: string }> = {
   editorial: {
-    bg: 'bg-[#F2F3F6]',
-    card: 'bg-white border-[#D9DADF]',
-    accent: 'text-[#E50078]',
-    btn: 'bg-[#E50078] hover:bg-[#C40066]',
-    text: 'text-[#0B0B0D]',
-    muted: 'text-[#777982]',
+    bg: 'bg-[#FAF7F5]',
+    card: 'bg-white border-[#E5D7D3]',
+    accent: 'text-[#C81E2B]',
+    btn: 'bg-[#C81E2B] hover:bg-[#A11520]',
+    text: 'text-[#1F1112]',
+    muted: 'text-[#6E5A58]',
   },
   jardin: {
-    bg: 'bg-[#F2F6F3]',
-    card: 'bg-white border-[#D6E2DA]',
-    accent: 'text-[#2D5A3C]',
-    btn: 'bg-[#2D5A3C] hover:bg-[#22452E]',
+    bg: 'bg-[#EDF7EE]',
+    card: 'bg-white border-[#B9DFBC]',
+    accent: 'text-[#2E7D32]',
+    btn: 'bg-[#2E7D32] hover:bg-[#1B5E20]',
     text: 'text-[#142218]',
     muted: 'text-[#4E6154]',
   },
   nocturno: {
-    bg: 'bg-[#0B0B0D]',
-    card: 'bg-[#141418] border-[#27272F]',
-    accent: 'text-[#E50078]',
-    btn: 'bg-[#E50078] hover:bg-[#C40066]',
+    bg: 'bg-[#1F1112]',
+    card: 'bg-[#2B1719] border-[#4A2529]',
+    accent: 'text-[#F28C94]',
+    btn: 'bg-[#C81E2B] hover:bg-[#A11520]',
     text: 'text-white',
-    muted: 'text-[#B8BAC4]',
+    muted: 'text-[#EBD6D8]',
   },
   clasico: {
     bg: 'bg-[#FAF6F0]',
@@ -114,7 +115,7 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({ invi
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F2F3F6] px-4 py-10">
+      <div className="min-h-screen bg-[#FAF7F5] px-4 py-10">
         <div className="mx-auto max-w-xl">
           <LoadingSkeleton variant="page" label="Abriendo tu invitación..." />
         </div>
@@ -124,20 +125,24 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({ invi
 
   if (notFound || !invitation) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F2F3F6] p-6">
-        <div className="max-w-md rounded-3xl border border-[#D9DADF] bg-white p-8 text-center shadow-xs">
-          <h1 className="font-display text-2xl font-extrabold text-[#0B0B0D]">Invitación no disponible</h1>
-          <p className="mt-2 text-sm text-[#777982]">
-            Este enlace ya no existe o fue retirado por quien organiza el evento.
-          </p>
-          <button
-            type="button"
-            onClick={onExitPublicView}
-            className="mt-6 inline-flex min-h-[46px] items-center gap-2 rounded-2xl bg-[#E50078] px-6 py-2.5 text-sm font-bold text-white hover:bg-[#C40066] transition-colors"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Ir a FESTIVA
-          </button>
+      <div className="flex min-h-screen items-center justify-center bg-[#FAF7F5] p-6">
+        <div className="max-w-md overflow-hidden rounded-3xl border border-[#E5D7D3] bg-white text-center shadow-xs">
+          <div className="h-2 w-full festiva-leaf-ribbon" aria-hidden="true" />
+          <div className="p-8">
+            <AppleDrawing className="mx-auto h-20 w-20" />
+            <h1 className="mt-2 font-display text-2xl font-extrabold text-[#1F1112]">Invitación no disponible</h1>
+            <p className="mt-2 text-sm text-[#6E5A58]">
+              Este enlace ya no existe o fue retirado por quien organiza el evento.
+            </p>
+            <button
+              type="button"
+              onClick={onExitPublicView}
+              className="mt-6 inline-flex min-h-[46px] items-center gap-2 rounded-2xl bg-[#C81E2B] px-6 py-2.5 text-sm font-bold text-white hover:bg-[#A11520] transition-colors"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Ir a FESTIVA
+            </button>
+          </div>
         </div>
       </div>
     );
@@ -172,135 +177,143 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({ invi
           </a>
         </div>
 
-        <article className={`rounded-3xl border ${theme.card} p-6 sm:p-10 shadow-sm`}>
-          <p className={`text-xs font-semibold ${theme.accent}`}>
-            {invitation.category || 'Celebración especial'}
-          </p>
-          <h1 className={`mt-2 font-display text-3xl sm:text-4xl font-bold ${theme.text}`}>
-            {invitation.eventName}
-          </h1>
-          {invitation.hostName && (
-            <p className={`mt-2 text-sm ${theme.muted}`}>Te invita: {invitation.hostName}</p>
-          )}
-
-          {invitation.inviteMessage && (
-            <p className={`mt-5 text-sm leading-relaxed ${theme.muted}`}>{invitation.inviteMessage}</p>
-          )}
-
-          <div className={`mt-7 space-y-3 border-t border-b py-5 ${theme.muted} border-current/15 text-sm`}>
-            <div className="flex items-center gap-3">
-              <CalendarDays className={`h-4 w-4 shrink-0 ${theme.accent}`} />
-              <span className={theme.text}>{formatDateEs(invitation.date)}</span>
+        <article className={`overflow-hidden rounded-3xl border ${theme.card} shadow-sm`}>
+          <div className="h-2.5 w-full festiva-leaf-ribbon" aria-hidden="true" />
+          <div className="p-6 sm:p-10">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className={`text-xs font-semibold ${theme.accent}`}>
+                  {invitation.category || 'Celebración especial'}
+                </p>
+                <h1 className={`mt-2 font-display text-3xl sm:text-4xl font-bold ${theme.text}`}>
+                  {invitation.eventName}
+                </h1>
+              </div>
+              <AppleMiniPair className="h-10 w-14 shrink-0" />
             </div>
-            {invitation.time && (
+            {invitation.hostName && (
+              <p className={`mt-2 text-sm ${theme.muted}`}>Te invita: {invitation.hostName}</p>
+            )}
+
+            {invitation.inviteMessage && (
+              <p className={`mt-5 text-sm leading-relaxed ${theme.muted}`}>{invitation.inviteMessage}</p>
+            )}
+
+            <div className={`mt-7 space-y-3 border-t border-b py-5 ${theme.muted} border-current/15 text-sm`}>
               <div className="flex items-center gap-3">
-                <Clock className={`h-4 w-4 shrink-0 ${theme.accent}`} />
-                <span className={theme.text}>{invitation.time} hrs</span>
+                <CalendarDays className={`h-4 w-4 shrink-0 ${theme.accent}`} />
+                <span className={theme.text}>{formatDateEs(invitation.date)}</span>
+              </div>
+              {invitation.time && (
+                <div className="flex items-center gap-3">
+                  <Clock className={`h-4 w-4 shrink-0 ${theme.accent}`} />
+                  <span className={theme.text}>{invitation.time} hrs</span>
+                </div>
+              )}
+              <div className="flex items-start gap-3">
+                <MapPin className={`h-4 w-4 shrink-0 mt-0.5 ${theme.accent}`} />
+                <span className={theme.text}>{invitation.location}</span>
+              </div>
+            </div>
+
+            <div className="mt-6 flex flex-col items-center justify-center gap-2 rounded-2xl bg-white p-4 text-center border border-[#E5D7D3]">
+              <QRCodeSVG value={shareUrl} size={132} bgColor="#FFFFFF" fgColor="#1F1112" />
+              <p className="text-[11px] text-[#6E5A58]">Escanea para abrir esta invitación</p>
+            </div>
+
+            {invitation.rsvpEnabled && (
+              <div className="mt-8 pt-6 border-t border-current/15">
+                <h2 className={`font-display text-xl font-bold ${theme.text}`}>
+                  ¿Nos acompañas?
+                </h2>
+
+                {submitted ? (
+                  <div className="mt-4 rounded-2xl border border-[#B9DFBC] bg-[#EDF7EE] p-4 text-sm text-[#1B5E20] flex items-start gap-2.5">
+                    <CheckCircle2 className="h-5 w-5 text-[#2E7D32] shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-semibold">¡Listo! Guardamos tu respuesta.</p>
+                      <p className="mt-0.5 text-xs">Gracias por avisar para {invitation.eventName}.</p>
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={handleRsvpSubmit} className="mt-4 space-y-3.5">
+                    {submitError && (
+                      <p className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-800">{submitError}</p>
+                    )}
+                    <div>
+                      <label className={`block text-xs font-medium mb-1.5 ${theme.text}`}>Tu nombre</label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={120}
+                        value={guestName}
+                        onChange={(e) => setGuestName(e.target.value)}
+                        placeholder="Nombre y apellido"
+                        className="w-full min-h-[44px] rounded-xl border border-[#E5D7D3] bg-white px-3.5 text-sm text-[#1F1112] focus:border-[#C81E2B] focus:outline-none"
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className={`block text-xs font-medium mb-1.5 ${theme.text}`}>WhatsApp (opcional)</label>
+                        <input
+                          type="tel"
+                          maxLength={30}
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value)}
+                          placeholder="Tu número"
+                          className="w-full min-h-[44px] rounded-xl border border-[#E5D7D3] bg-white px-3.5 text-sm text-[#1F1112] focus:border-[#C81E2B] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className={`block text-xs font-medium mb-1.5 ${theme.text}`}>¿Vas a asistir?</label>
+                        <select
+                          value={attending ? 'yes' : 'no'}
+                          onChange={(e) => setAttending(e.target.value === 'yes')}
+                          className="w-full min-h-[44px] rounded-xl border border-[#E5D7D3] bg-white px-3.5 text-sm text-[#1F1112] focus:border-[#C81E2B] focus:outline-none"
+                        >
+                          <option value="yes">¡Sí, ahí nos vemos!</option>
+                          <option value="no">No podré ir</option>
+                        </select>
+                      </div>
+                    </div>
+                    {attending && (
+                      <div>
+                        <label className={`block text-xs font-medium mb-1.5 ${theme.text}`}>
+                          ¿Cuántas personas van contigo? (sin contarte a ti)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={20}
+                          value={companions}
+                          onChange={(e) => setCompanions(Number(e.target.value))}
+                          className="w-full min-h-[44px] rounded-xl border border-[#E5D7D3] bg-white px-3.5 text-sm text-[#1F1112] tabular-nums focus:border-[#C81E2B] focus:outline-none"
+                        />
+                      </div>
+                    )}
+                    <div>
+                      <label className={`block text-xs font-medium mb-1.5 ${theme.text}`}>Mensaje (opcional)</label>
+                      <textarea
+                        rows={2}
+                        maxLength={300}
+                        value={message}
+                        onChange={(e) => setMessage(e.target.value)}
+                        placeholder="Un saludo o si tienes alguna alergia..."
+                        className="w-full rounded-xl border border-[#E5D7D3] bg-white p-3.5 text-sm text-[#1F1112] focus:border-[#C81E2B] focus:outline-none"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={submitting}
+                      className={`w-full min-h-[48px] rounded-xl ${theme.btn} px-5 py-3 text-sm font-semibold text-white transition-colors disabled:opacity-60`}
+                    >
+                      {submitting ? 'Enviando...' : 'Confirmar asistencia'}
+                    </button>
+                  </form>
+                )}
               </div>
             )}
-            <div className="flex items-start gap-3">
-              <MapPin className={`h-4 w-4 shrink-0 mt-0.5 ${theme.accent}`} />
-              <span className={theme.text}>{invitation.location}</span>
-            </div>
           </div>
-
-          <div className="mt-6 flex flex-col items-center justify-center gap-2 rounded-2xl bg-white p-4 text-center border border-[#D9DADF]">
-            <QRCodeSVG value={shareUrl} size={132} bgColor="#FFFFFF" fgColor="#0B0B0D" />
-            <p className="text-[11px] text-[#777982]">Escanea para abrir esta invitación</p>
-          </div>
-
-          {invitation.rsvpEnabled && (
-            <div className="mt-8 pt-6 border-t border-current/15">
-              <h2 className={`font-display text-xl font-bold ${theme.text}`}>
-                ¿Nos acompañas?
-              </h2>
-
-              {submitted ? (
-                <div className="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-900 flex items-start gap-2.5">
-                  <CheckCircle2 className="h-5 w-5 text-emerald-700 shrink-0 mt-0.5" />
-                  <div>
-                    <p className="font-semibold">¡Listo! Guardamos tu respuesta.</p>
-                    <p className="mt-0.5 text-xs">Gracias por avisar para {invitation.eventName}.</p>
-                  </div>
-                </div>
-              ) : (
-                <form onSubmit={handleRsvpSubmit} className="mt-4 space-y-3.5">
-                  {submitError && (
-                    <p className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-800">{submitError}</p>
-                  )}
-                  <div>
-                    <label className={`block text-xs font-medium mb-1.5 ${theme.text}`}>Tu nombre</label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={120}
-                      value={guestName}
-                      onChange={(e) => setGuestName(e.target.value)}
-                      placeholder="Nombre y apellido"
-                      className="w-full min-h-[44px] rounded-xl border border-[#D9DADF] bg-white px-3.5 text-sm text-[#0B0B0D] focus:border-[#E50078] focus:outline-none"
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className={`block text-xs font-medium mb-1.5 ${theme.text}`}>WhatsApp (opcional)</label>
-                      <input
-                        type="tel"
-                        maxLength={30}
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder="Tu número"
-                        className="w-full min-h-[44px] rounded-xl border border-[#D9DADF] bg-white px-3.5 text-sm text-[#0B0B0D] focus:border-[#E50078] focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className={`block text-xs font-medium mb-1.5 ${theme.text}`}>¿Vas a asistir?</label>
-                      <select
-                        value={attending ? 'yes' : 'no'}
-                        onChange={(e) => setAttending(e.target.value === 'yes')}
-                        className="w-full min-h-[44px] rounded-xl border border-[#D9DADF] bg-white px-3.5 text-sm text-[#0B0B0D] focus:border-[#E50078] focus:outline-none"
-                      >
-                        <option value="yes">¡Sí, ahí nos vemos!</option>
-                        <option value="no">No podré ir</option>
-                      </select>
-                    </div>
-                  </div>
-                  {attending && (
-                    <div>
-                      <label className={`block text-xs font-medium mb-1.5 ${theme.text}`}>
-                        ¿Cuántas personas van contigo? (sin contarte a ti)
-                      </label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={20}
-                        value={companions}
-                        onChange={(e) => setCompanions(Number(e.target.value))}
-                        className="w-full min-h-[44px] rounded-xl border border-[#D9DADF] bg-white px-3.5 text-sm text-[#0B0B0D] tabular-nums focus:border-[#E50078] focus:outline-none"
-                      />
-                    </div>
-                  )}
-                  <div>
-                    <label className={`block text-xs font-medium mb-1.5 ${theme.text}`}>Mensaje (opcional)</label>
-                    <textarea
-                      rows={2}
-                      maxLength={300}
-                      value={message}
-                      onChange={(e) => setMessage(e.target.value)}
-                      placeholder="Un saludo o si tienes alguna alergia..."
-                      className="w-full rounded-xl border border-[#D9DADF] bg-white p-3.5 text-sm text-[#0B0B0D] focus:border-[#E50078] focus:outline-none"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className={`w-full min-h-[48px] rounded-xl ${theme.btn} px-5 py-3 text-sm font-semibold text-white transition-colors disabled:opacity-60`}
-                  >
-                    {submitting ? 'Enviando...' : 'Confirmar asistencia'}
-                  </button>
-                </form>
-              )}
-            </div>
-          )}
         </article>
       </div>
     </div>

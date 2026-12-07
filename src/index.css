@@ -2,19 +2,25 @@
 
 @layer base {
   :root {
-    --festiva-black: #0B0B0D;
-    --festiva-dark: #0B0B0D;
-    --festiva-magenta: #E50078;
-    --festiva-magenta-hover: #C40066;
-    --festiva-magenta-soft: #FDF0F6;
-    --festiva-bg: #F2F3F6;
-    --festiva-canvas: #F2F3F6;
+    --festiva-black: #1F1112;
+    --festiva-dark: #1F1112;
+    --festiva-magenta: #C81E2B;
+    --festiva-magenta-hover: #A11520;
+    --festiva-magenta-soft: #FDF1F2;
+    --festiva-apple-red: #C81E2B;
+    --festiva-apple-crimson: #9E1420;
+    --festiva-apple-deep: #6D0E16;
+    --festiva-leaf-green: #2E7D32;
+    --festiva-leaf-bright: #43A047;
+    --festiva-leaf-soft: #EDF7EE;
+    --festiva-bg: #FAF7F5;
+    --festiva-canvas: #FAF7F5;
     --festiva-white: #FFFFFF;
     --festiva-surface: #FFFFFF;
-    --festiva-subtle: #E8E9EE;
-    --festiva-gray: #777982;
-    --festiva-muted: #777982;
-    --festiva-border: #D9DADF;
+    --festiva-subtle: #F2EAE7;
+    --festiva-gray: #6E5A58;
+    --festiva-muted: #6E5A58;
+    --festiva-border: #E5D7D3;
 
     --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
@@ -50,7 +56,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--festiva-magenta);
+    outline: 2px solid var(--festiva-leaf-green);
     outline-offset: 2px;
   }
 }
@@ -67,32 +73,36 @@
   padding-top: env(safe-area-inset-top, 0px);
 }
 
+.festiva-leaf-ribbon {
+  background: linear-gradient(90deg, #1B5E20 0%, #2E7D32 45%, #43A047 100%);
+}
+
 .festiva-card {
   background-color: var(--festiva-white);
   border: 1px solid var(--festiva-border);
-  box-shadow: 0 2px 8px rgba(11, 11, 13, 0.04);
+  box-shadow: 0 2px 10px rgba(110, 18, 25, 0.045);
 }
 
 .festiva-card-hover {
   background-color: var(--festiva-white);
   border: 1px solid var(--festiva-border);
-  box-shadow: 0 2px 8px rgba(11, 11, 13, 0.04);
+  box-shadow: 0 2px 10px rgba(110, 18, 25, 0.045);
   transition: border-color 180ms var(--ease-out-expo), box-shadow 180ms var(--ease-out-expo), transform 180ms var(--ease-out-expo);
 }
 
 .festiva-card-hover:hover {
-  border-color: #BFC1C8;
-  box-shadow: 0 12px 28px rgba(11, 11, 13, 0.07);
+  border-color: #D2979B;
+  box-shadow: 0 12px 28px rgba(158, 20, 32, 0.09);
 }
 
 .festiva-hero-card {
-  background-color: var(--festiva-black);
+  background: linear-gradient(135deg, #A61722 0%, #7E0F18 58%, #540910 100%);
   color: var(--festiva-white);
-  box-shadow: 0 14px 32px rgba(11, 11, 13, 0.14);
+  box-shadow: 0 16px 34px rgba(126, 15, 24, 0.22);
 }
 
 .festiva-btn-primary {
-  background-color: var(--festiva-magenta);
+  background-color: var(--festiva-apple-red);
   color: var(--festiva-white);
   font-weight: 700;
   transition: background-color 160ms var(--ease-out-expo), transform 120ms var(--ease-out-expo);
@@ -105,13 +115,13 @@
 .festiva-btn-secondary {
   background-color: var(--festiva-white);
   color: var(--festiva-black);
-  border: 1.5px solid var(--festiva-black);
+  border: 1.5px solid var(--festiva-apple-red);
   font-weight: 700;
   transition: background-color 160ms var(--ease-out-expo), color 160ms var(--ease-out-expo);
 }
 
 .festiva-btn-secondary:hover {
-  background-color: var(--festiva-black);
+  background-color: var(--festiva-apple-red);
   color: var(--festiva-white);
 }
 
@@ -126,7 +136,7 @@
 }
 
 .festiva-input:focus {
-  border-color: var(--festiva-magenta);
+  border-color: var(--festiva-apple-red);
   outline: none;
 }
 

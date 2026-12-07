@@ -11,8 +11,8 @@ const pwaManifest = {
   short_name: 'FESTIVA',
   description:
     'Todo para tu evento, sin complicarte. Organiza celebraciones, pide precios, lleva tus invitados e invitaciones digitales en México.',
-  theme_color: '#0B0B0D',
-  background_color: '#F2F3F6',
+  theme_color: '#C81E2B',
+  background_color: '#FAF7F5',
   display: 'standalone' as const,
   start_url: '/',
   scope: '/',

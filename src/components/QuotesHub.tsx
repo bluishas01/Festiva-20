@@ -1,10 +1,12 @@
-import React, { useMemo, useState } from 'react';
-import { doc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { CheckCircle2, XCircle, Briefcase, FileText, ArrowRightLeft, FileCheck2 } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { deleteDoc, doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { CheckCircle2, XCircle, Briefcase, ArrowRightLeft, FileCheck2 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { CONTRACT_STATUS_LABELS } from '../lib/contractEngine';
 import { generateContractFromQuote } from '../lib/contractService';
+import { AppleDrawing, AppleMiniPair } from './AppleIllustrations';
+import { HiringTimeline } from './HiringTimeline';
 import {
   FestivaButton,
   FestivaCard,
@@ -27,8 +29,10 @@ interface QuotesHubProps {
   contracts?: ContractRecord[];
   events?: FestivaEvent[];
   providers?: ProviderProfile[];
+  viewerRole?: 'client' | 'provider';
   onNavigateMarketplace: () => void;
   onOpenContracts?: (contractId?: string) => void;
+  onOpenProviderPortal?: () => void;
 }
 
 const QUOTE_STATUS_LABEL: Record<QuoteStatus, string> = {
@@ -54,30 +58,56 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
   contracts = [],
   events = [],
   providers = [],
+  viewerRole = 'client',
   onNavigateMarketplace,
   onOpenContracts,
+  onOpenProviderPortal,
 }) => {
   const { user, profile } = useAuth();
   const [filter, setFilter] = useState<'all' | 'active' | 'hired' | 'history'>('all');
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [lastContractId, setLastContractId] = useState<string | null>(null);
   const [generatingContractForId, setGeneratingContractForId] = useState<string | null>(null);
 
-  const clientQuotes = useMemo(
-    () => quotes.filter((q) => user && q.clientId === user.uid),
-    [quotes, user]
-  );
+  // Auto-delete expired quote requests automatically (client only)
+  useEffect(() => {
+    if (!user || viewerRole !== 'client') return;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const expiredList = quotes.filter((q) => {
+      if (q.status === 'hired' || q.clientId !== user.uid) return false;
+      return Boolean(q.validUntil && q.validUntil < todayIso);
+    });
+    for (const exp of expiredList) {
+      deleteDoc(doc(db, 'quotes', exp.id)).catch(() => {});
+    }
+  }, [quotes, user, viewerRole]);
+
+  const roleQuotes = useMemo(() => {
+    const todayIso = new Date().toISOString().slice(0, 10);
+    return quotes.filter((q) => {
+      if (!user) return false;
+      if (viewerRole === 'provider') {
+        if (q.providerOwnerId !== user.uid) return false;
+      } else {
+        if (q.clientId !== user.uid) return false;
+      }
+      // Do not display expired quotes that are pending cleanup
+      if (q.status !== 'hired' && q.validUntil && q.validUntil < todayIso) return false;
+      return true;
+    });
+  }, [quotes, user, viewerRole]);
 
   const filteredQuotes = useMemo(() => {
-    return clientQuotes.filter((q) => {
+    return roleQuotes.filter((q) => {
       if (filter === 'active') return q.status === 'requested' || q.status === 'quoted' || q.status === 'accepted';
       if (filter === 'hired') return q.status === 'hired';
       if (filter === 'history') return q.status === 'rejected' || q.status === 'cancelled';
       return true;
     });
-  }, [clientQuotes, filter]);
+  }, [roleQuotes, filter]);
 
-  const comparedQuotes = clientQuotes.filter((q) => compareIds.includes(q.id));
+  const comparedQuotes = roleQuotes.filter((q) => compareIds.includes(q.id));
 
   function toggleCompare(id: string) {
     setCompareIds((prev) =>
@@ -88,28 +118,60 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
   async function handleUpdateQuoteStatus(q: Quote, nextStatus: QuoteStatus) {
     if (!user) return;
     setActionNotice(null);
+    setLastContractId(null);
     try {
       await updateDoc(doc(db, 'quotes', q.id), {
         status: nextStatus,
         updatedAt: serverTimestamp(),
       });
 
+      // Notify provider about client's status decision
+      const notifTitleMap: Partial<Record<QuoteStatus, string>> = {
+        hired: `¡Contratación confirmada!: ${q.eventName}`,
+        accepted: `Propuesta pre-aceptada: ${q.eventName}`,
+        rejected: `Propuesta descartada: ${q.eventName}`,
+        cancelled: `Solicitud cancelada: ${q.eventName}`,
+      };
+      const notifBodyMap: Partial<Record<QuoteStatus, string>> = {
+        hired: `${q.clientName} contrató tu servicio por ${formatMXN(q.proposedAmount || 0)}. Revisa el seguimiento y contrato.`,
+        accepted: `${q.clientName} eligió tu opción como favorita para "${q.eventName}".`,
+        rejected: `${q.clientName} decidió descartar la cotización para "${q.eventName}".`,
+        cancelled: `${q.clientName} canceló la solicitud de cotización para "${q.eventName}".`,
+      };
+      if (notifTitleMap[nextStatus] && q.providerOwnerId) {
+        const notifId = `notif_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        await setDoc(doc(db, 'notifications', notifId), {
+          userId: q.providerOwnerId,
+          title: (notifTitleMap[nextStatus] || '').slice(0, 120),
+          body: (notifBodyMap[nextStatus] || '').slice(0, 300),
+          type: 'quote',
+          quoteId: q.id,
+          read: false,
+          linkTab: 'provider',
+          createdAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+
       if (nextStatus === 'hired' && typeof q.proposedAmount === 'number') {
         const expId = `exp_qt_${q.id}`;
-        await setDoc(doc(db, 'events', q.eventId, 'expenses', expId), {
-          ownerId: user.uid,
-          eventId: q.eventId,
-          concept: `${q.serviceCategory || 'Servicio'} — ${q.providerName}`.slice(0, 140),
-          category: (q.serviceCategory || 'Proveedor').slice(0, 80),
-          providerName: q.providerName.slice(0, 120),
-          totalAmount: q.proposedAmount,
-          paidAmount: 0,
-          status: 'pending',
-          dueDate: q.eventDate || '',
-          paymentMethod: 'bank_transfer',
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        const expRef = doc(db, 'events', q.eventId, 'expenses', expId);
+        const existingExp = await getDoc(expRef);
+        if (!existingExp.exists()) {
+          await setDoc(expRef, {
+            ownerId: user.uid,
+            eventId: q.eventId,
+            concept: `${q.serviceCategory || 'Servicio'} — ${q.providerName}`.slice(0, 140),
+            category: (q.serviceCategory || 'Proveedor').slice(0, 80),
+            providerName: q.providerName.slice(0, 120),
+            totalAmount: Math.max(0, Number(q.proposedAmount) || 0),
+            paidAmount: 0,
+            status: 'pending',
+            dueDate: (q.eventDate || '').slice(0, 30),
+            paymentMethod: 'bank_transfer',
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
 
         try {
           const matchedEvent = events.find((ev) => ev.id === q.eventId) || null;
@@ -125,8 +187,9 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
             providerRecord: matchedProvider,
             initialStatus: 'pending_provider',
           });
+          setLastContractId(contractRes.contractId);
           setActionNotice(
-            `¡Listo! Contrataste a ${q.providerName}, sumamos el gasto a ${q.eventName} y se generó el contrato ${contractRes.folio} (pendiente de aceptación electrónica).`
+            `¡Listo! Contrataste a ${q.providerName}, sumamos el gasto a ${q.eventName} y se generó el contrato ${contractRes.folio} con términos y condiciones.`
           );
         } catch {
           setActionNotice(
@@ -151,14 +214,18 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
       const res = await generateContractFromQuote({
         quote: q,
         actorUid: user.uid,
-        actorName: profile?.displayName || user.displayName || q.clientName,
-        actorRole: 'client',
-        clientProfile: profile,
-        clientEmailFallback: user.email || '',
+        actorName:
+          viewerRole === 'provider'
+            ? q.providerName
+            : profile?.displayName || user.displayName || q.clientName,
+        actorRole: viewerRole === 'provider' ? 'provider' : 'client',
+        clientProfile: viewerRole === 'client' ? profile : undefined,
+        clientEmailFallback: viewerRole === 'client' ? user.email || '' : '',
         eventRecord: matchedEvent,
         providerRecord: matchedProvider,
         initialStatus: 'pending_provider',
       });
+      setLastContractId(res.contractId);
       setActionNotice(`Contrato digital ${res.folio} generado correctamente.`);
       onOpenContracts?.(res.contractId);
     } catch (err) {
@@ -171,27 +238,45 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
   return (
     <div className="space-y-6">
       <FestivaSectionHeader
-        kicker="Precios y contrataciones"
-        title="Compara tus opciones"
-        subtitle="Revisa los precios que te enviaron, compáralos en MXN y elige el mejor para tu fiesta."
+        kicker={viewerRole === 'provider' ? 'Solicitudes y seguimiento' : 'Precios y contrataciones'}
+        title={viewerRole === 'provider' ? 'Cotizaciones recibidas' : 'Compara y sigue tus contrataciones'}
+        subtitle={
+          viewerRole === 'provider'
+            ? 'Consulta cada solicitud de clientes, el estado en tiempo real y su contrato.'
+            : 'Revisa precios en MXN, contrata en un clic y da seguimiento continuo hasta tu evento.'
+        }
         action={
-          <FestivaButton variant="primary" size="md" onClick={onNavigateMarketplace}>
-            Pedir otro precio
-          </FestivaButton>
+          viewerRole === 'provider' ? (
+            <FestivaButton variant="primary" size="md" onClick={() => onOpenProviderPortal?.()}>
+              Gestionar en Mi negocio
+            </FestivaButton>
+          ) : (
+            <FestivaButton variant="primary" size="md" onClick={onNavigateMarketplace}>
+              Pedir otro precio
+            </FestivaButton>
+          )
         }
       />
 
       {actionNotice && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900">
-          <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
-          <span>{actionNotice}</span>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#B9DFBC] bg-[#EDF7EE] px-4 py-3 text-xs text-[#1B5E20]">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 text-[#2E7D32] shrink-0" />
+            <span>{actionNotice}</span>
+          </div>
+          {lastContractId && onOpenContracts && (
+            <FestivaButton variant="dark" size="sm" onClick={() => onOpenContracts(lastContractId)}>
+              <FileCheck2 className="h-3.5 w-3.5 text-[#B9DFBC]" />
+              <span>Abrir contrato</span>
+            </FestivaButton>
+          )}
         </div>
       )}
 
-      {/* Filter Tabs */}
-      <div className="flex items-center gap-1 rounded-2xl bg-[#E8E9EE] p-1 w-fit overflow-x-auto max-w-full">
+      {/* Floating Filter Tabs */}
+      <div className="sticky top-2 z-20 flex items-center gap-1 rounded-2xl border border-[#E5D7D3] bg-white/95 backdrop-blur-md p-1.5 shadow-md w-fit overflow-x-auto max-w-full">
         {[
-          { id: 'all', label: `Todas (${clientQuotes.length})` },
+          { id: 'all', label: `Todas (${roleQuotes.length})` },
           { id: 'active', label: 'En proceso' },
           { id: 'hired', label: 'Contratadas' },
           { id: 'history', label: 'Historial cerrado' },
@@ -201,7 +286,7 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
             type="button"
             onClick={() => setFilter(t.id as typeof filter)}
             className={`min-h-[38px] rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-              filter === t.id ? 'bg-[#0B0B0D] text-white' : 'text-[#777982] hover:text-[#0B0B0D]'
+              filter === t.id ? 'bg-[#2E7D32] text-white shadow-xs' : 'text-[#6E5A58] hover:text-[#1F1112]'
             }`}
           >
             {t.label}
@@ -211,62 +296,63 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
 
       {/* Side-by-side Comparison Matrix */}
       {comparedQuotes.length >= 2 && (
-        <FestivaCard padding="md" className="rounded-2xl border-[#E50078]/35 overflow-x-auto">
-          <div className="flex items-center justify-between pb-3 border-b border-[#D9DADF]">
-            <h2 className="font-display text-lg font-bold text-[#0B0B0D] flex items-center gap-2">
-              <ArrowRightLeft className="h-4 w-4 text-[#E50078]" />
+        <FestivaCard padding="md" className="rounded-2xl border-[#C81E2B]/35 border-t-4 border-t-[#2E7D32] overflow-x-auto">
+          <div className="flex items-center justify-between pb-3 border-b border-[#E5D7D3]">
+            <h2 className="font-display text-lg font-bold text-[#1F1112] flex items-center gap-2">
+              <ArrowRightLeft className="h-4 w-4 text-[#C81E2B]" />
               Comparando opciones ({comparedQuotes.length})
+              <AppleMiniPair className="h-7 w-10 hidden sm:inline-block" />
             </h2>
             <button
               type="button"
               onClick={() => setCompareIds([])}
-              className="text-xs font-semibold text-[#777982] hover:text-[#0B0B0D]"
+              className="text-xs font-semibold text-[#6E5A58] hover:text-[#1F1112]"
             >
               Dejar de comparar
             </button>
           </div>
           <table className="mt-3 w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-[#D9DADF] text-[#777982]">
+              <tr className="border-b border-[#E5D7D3] text-[#6E5A58]">
                 <th className="py-2 pr-4 font-semibold">Concepto</th>
                 {comparedQuotes.map((cq) => (
-                  <th key={cq.id} className="py-2 px-3 font-bold text-[#0B0B0D]">{cq.providerName}</th>
+                  <th key={cq.id} className="py-2 px-3 font-bold text-[#1F1112]">{cq.providerName}</th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#D9DADF]">
+            <tbody className="divide-y divide-[#E5D7D3]">
               <tr>
-                <td className="py-2.5 pr-4 text-[#777982]">Categoría</td>
+                <td className="py-2.5 pr-4 text-[#6E5A58]">Categoría</td>
                 {comparedQuotes.map((cq) => (
-                  <td key={cq.id} className="py-2.5 px-3 text-[#0B0B0D]">{cq.serviceCategory || 'Servicio'}</td>
+                  <td key={cq.id} className="py-2.5 px-3 text-[#1F1112]">{cq.serviceCategory || 'Servicio'}</td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2.5 pr-4 text-[#777982]">Monto cotizado</td>
+                <td className="py-2.5 pr-4 text-[#6E5A58]">Monto cotizado</td>
                 {comparedQuotes.map((cq) => (
-                  <td key={cq.id} className="py-2.5 px-3 font-mono font-bold text-[#E50078] tabular-nums">
+                  <td key={cq.id} className="py-2.5 px-3 font-mono font-bold text-[#C81E2B] tabular-nums">
                     {typeof cq.proposedAmount === 'number' ? formatMXN(cq.proposedAmount) : 'Pendiente'}
                   </td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2.5 pr-4 text-[#777982]">Anticipo solicitado</td>
+                <td className="py-2.5 pr-4 text-[#6E5A58]">Anticipo solicitado</td>
                 {comparedQuotes.map((cq) => (
-                  <td key={cq.id} className="py-2.5 px-3 font-mono tabular-nums text-[#0B0B0D]">
+                  <td key={cq.id} className="py-2.5 px-3 font-mono tabular-nums text-[#1F1112]">
                     {typeof cq.depositRequired === 'number' ? formatMXN(cq.depositRequired) : '—'}
                   </td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2.5 pr-4 text-[#777982]">Vigencia</td>
+                <td className="py-2.5 pr-4 text-[#6E5A58]">Vigencia</td>
                 {comparedQuotes.map((cq) => (
-                  <td key={cq.id} className="py-2.5 px-3 text-[#0B0B0D]">{cq.validUntil ? formatDateEs(cq.validUntil) : '—'}</td>
+                  <td key={cq.id} className="py-2.5 px-3 text-[#1F1112]">{cq.validUntil ? formatDateEs(cq.validUntil) : '—'}</td>
                 ))}
               </tr>
               <tr>
-                <td className="py-2.5 pr-4 text-[#777982]">Detalle</td>
+                <td className="py-2.5 pr-4 text-[#6E5A58]">Detalle</td>
                 {comparedQuotes.map((cq) => (
-                  <td key={cq.id} className="py-2.5 px-3 max-w-xs text-[#777982]">{cq.proposalDetails || cq.requestNotes}</td>
+                  <td key={cq.id} className="py-2.5 px-3 max-w-xs text-[#6E5A58]">{cq.proposalDetails || cq.requestNotes}</td>
                 ))}
               </tr>
             </tbody>
@@ -276,133 +362,158 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
 
       {/* Quotes List */}
       {filteredQuotes.length === 0 ? (
-        <FestivaCard padding="lg" className="rounded-2xl text-center">
-          <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FDF0F6] text-[#E50078]">
-            <FileText className="h-6 w-6" />
+        <FestivaCard padding="none" className="rounded-2xl overflow-hidden text-center">
+          <div className="h-2 w-full festiva-leaf-ribbon" aria-hidden="true" />
+          <div className="p-8">
+            <AppleDrawing className="mx-auto h-20 w-20" />
+            <h3 className="mt-2 text-base font-bold text-[#1F1112]">Todavía no hay solicitudes aquí</h3>
+            <p className="mt-1 text-xs text-[#6E5A58]">
+              Entra a Explorar para pedir precios reales a proveedores.
+            </p>
           </div>
-          <h3 className="mt-3 text-base font-bold text-[#0B0B0D]">Todavía no hay solicitudes aquí</h3>
-          <p className="mt-1 text-xs text-[#777982]">
-            Entra a Explorar para pedir precios reales a proveedores.
-          </p>
         </FestivaCard>
       ) : (
         <div className="space-y-4">
-          {filteredQuotes.map((q) => (
-            <article key={q.id} className="festiva-card rounded-2xl p-5 space-y-3">
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-xs font-medium text-[#777982]">
-                      {q.eventName} · {q.serviceCategory || 'Servicio'}
-                    </p>
-                    <FestivaStatusBadge tone={QUOTE_STATUS_TONE[q.status]}>
-                      {QUOTE_STATUS_LABEL[q.status]}
-                    </FestivaStatusBadge>
-                  </div>
-                  <h3 className="mt-1 text-lg font-bold text-[#0B0B0D]">{q.providerName}</h3>
-                </div>
-                <div className="text-right">
-                  {typeof q.proposedAmount === 'number' ? (
-                    <>
-                      <p className="font-mono text-xl font-bold text-[#E50078] tabular-nums">
-                        {formatMXN(q.proposedAmount)}
+          {filteredQuotes.map((q) => {
+            const linkedContract = contracts.find((c) => c.quoteId === q.id) || null;
+            return (
+              <article key={q.id} className="festiva-card rounded-2xl border-t-4 border-t-[#2E7D32] p-5 space-y-3.5">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-xs font-medium text-[#6E5A58]">
+                        {q.eventName} · {q.serviceCategory || 'Servicio'}
                       </p>
-                      {typeof q.depositRequired === 'number' && (
-                        <p className="text-xs text-[#777982] font-mono tabular-nums">
-                          Anticipo: {formatMXN(q.depositRequired)}
+                      <FestivaStatusBadge tone={QUOTE_STATUS_TONE[q.status]}>
+                        {QUOTE_STATUS_LABEL[q.status]}
+                      </FestivaStatusBadge>
+                    </div>
+                    <h3 className="mt-1 text-lg font-bold text-[#1F1112]">
+                      {viewerRole === 'provider' ? `${q.clientName} (${q.requestedPackage || 'Servicio'})` : q.providerName}
+                    </h3>
+                    {q.eventDate && (
+                      <p className="text-xs text-[#6E5A58]">
+                        Fecha del evento: {formatDateEs(q.eventDate)}
+                        {q.eventLocation ? ` · ${q.eventLocation}` : ''}
+                      </p>
+                    )}
+                  </div>
+                  <div className="text-right">
+                    {typeof q.proposedAmount === 'number' ? (
+                      <>
+                        <p className="font-mono text-xl font-bold text-[#C81E2B] tabular-nums">
+                          {formatMXN(q.proposedAmount)}
                         </p>
-                      )}
+                        {typeof q.depositRequired === 'number' && q.depositRequired > 0 && (
+                          <p className="text-xs text-[#6E5A58] font-mono tabular-nums">
+                            Anticipo: {formatMXN(q.depositRequired)}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <FestivaStatusBadge tone="warning">Esperando respuesta</FestivaStatusBadge>
+                    )}
+                  </div>
+                </div>
+
+                <p className="text-xs text-[#6E5A58]">
+                  <strong className="text-[#1F1112]">
+                    {viewerRole === 'provider' ? 'Lo que solicitó:' : 'Lo que pediste:'}
+                  </strong>{' '}
+                  {q.requestNotes}
+                </p>
+
+                {q.proposalDetails && (
+                  <div className="rounded-xl border border-[#E5D7D3] bg-[#FAF7F5] p-3.5 text-xs">
+                    <p className="font-bold text-[#1F1112]">
+                      {viewerRole === 'provider' ? 'Tu propuesta:' : 'Lo que te ofrece:'}
+                    </p>
+                    <p className="mt-1 text-[#6E5A58] whitespace-pre-line">{q.proposalDetails}</p>
+                    {q.validUntil && (
+                      <p className="mt-1 text-[11px] text-[#6E5A58]">Válido hasta: {formatDateEs(q.validUntil)}</p>
+                    )}
+                  </div>
+                )}
+
+                <HiringTimeline
+                  quote={q}
+                  contract={linkedContract}
+                  viewerRole={viewerRole}
+                />
+
+                <div className="pt-1 flex flex-wrap items-center gap-2.5">
+                  {viewerRole === 'client' && typeof q.proposedAmount === 'number' && (
+                    <button
+                      type="button"
+                      onClick={() => toggleCompare(q.id)}
+                      className={`min-h-[40px] rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                        compareIds.includes(q.id)
+                          ? 'border-[#C81E2B] bg-[#FDF1F2] text-[#9E1420]'
+                          : 'border-[#E5D7D3] bg-white text-[#1F1112] hover:bg-[#FAF7F5]'
+                      }`}
+                    >
+                      {compareIds.includes(q.id) ? 'En comparador' : 'Comparar'}
+                    </button>
+                  )}
+
+                  {viewerRole === 'provider' && q.status === 'requested' && onOpenProviderPortal && (
+                    <FestivaButton variant="leaf" size="sm" onClick={onOpenProviderPortal}>
+                      Responder con precio en Mi negocio
+                    </FestivaButton>
+                  )}
+
+                  {viewerRole === 'client' && q.status === 'requested' && (
+                    <FestivaButton variant="danger" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'cancelled')}>
+                      Cancelar
+                    </FestivaButton>
+                  )}
+
+                  {viewerRole === 'client' && q.status === 'quoted' && (
+                    <>
+                      <FestivaButton variant="primary" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'hired')}>
+                        <Briefcase className="h-3.5 w-3.5" />
+                        Elegir y contratar
+                      </FestivaButton>
+                      <FestivaButton variant="secondary" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'accepted')}>
+                        <CheckCircle2 className="h-3.5 w-3.5 text-[#2E7D32]" />
+                        Me gusta esta opción
+                      </FestivaButton>
+                      <FestivaButton variant="danger" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'rejected')}>
+                        <XCircle className="h-3.5 w-3.5" />
+                        Descartar
+                      </FestivaButton>
                     </>
-                  ) : (
-                    <FestivaStatusBadge tone="warning">Esperando respuesta</FestivaStatusBadge>
                   )}
-                </div>
-              </div>
 
-              <p className="text-xs text-[#777982]">
-                <strong className="text-[#0B0B0D]">Lo que pediste:</strong> {q.requestNotes}
-              </p>
-
-              {q.proposalDetails && (
-                <div className="rounded-xl border border-[#D9DADF] bg-[#F2F3F6] p-3.5 text-xs">
-                  <p className="font-bold text-[#0B0B0D]">Lo que te ofrece:</p>
-                  <p className="mt-1 text-[#777982]">{q.proposalDetails}</p>
-                  {q.validUntil && (
-                    <p className="mt-1 text-[11px] text-[#777982]">Válido hasta: {formatDateEs(q.validUntil)}</p>
-                  )}
-                </div>
-              )}
-
-              <div className="pt-2 flex flex-wrap items-center gap-2.5">
-                {typeof q.proposedAmount === 'number' && (
-                  <button
-                    type="button"
-                    onClick={() => toggleCompare(q.id)}
-                    className={`min-h-[40px] rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                      compareIds.includes(q.id)
-                        ? 'border-[#E50078] bg-[#FDF0F6] text-[#0B0B0D]'
-                        : 'border-[#D9DADF] bg-white text-[#0B0B0D] hover:bg-[#F2F3F6]'
-                    }`}
-                  >
-                    {compareIds.includes(q.id) ? 'En comparador' : 'Comparar'}
-                  </button>
-                )}
-
-                {q.status === 'requested' && (
-                  <FestivaButton variant="danger" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'cancelled')}>
-                    Cancelar
-                  </FestivaButton>
-                )}
-
-                {q.status === 'quoted' && (
-                  <>
+                  {viewerRole === 'client' && q.status === 'accepted' && (
                     <FestivaButton variant="primary" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'hired')}>
                       <Briefcase className="h-3.5 w-3.5" />
-                      Elegir y contratar
+                      Confirmar contratación
                     </FestivaButton>
-                    <FestivaButton variant="secondary" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'accepted')}>
-                      <CheckCircle2 className="h-3.5 w-3.5 text-[#E50078]" />
-                      Me gusta esta opción
-                    </FestivaButton>
-                    <FestivaButton variant="danger" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'rejected')}>
-                      <XCircle className="h-3.5 w-3.5" />
-                      Descartar
-                    </FestivaButton>
-                  </>
-                )}
+                  )}
 
-                {q.status === 'accepted' && (
-                  <FestivaButton variant="primary" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'hired')}>
-                    <Briefcase className="h-3.5 w-3.5" />
-                    Confirmar contratación
-                  </FestivaButton>
-                )}
-
-                {q.status === 'hired' && (() => {
-                  const linkedContract = contracts.find((c) => c.quoteId === q.id);
-                  if (linkedContract) {
-                    return (
+                  {q.status === 'hired' && (
+                    linkedContract ? (
                       <FestivaButton variant="dark" size="sm" onClick={() => onOpenContracts?.(linkedContract.id)}>
-                        <FileCheck2 className="h-3.5 w-3.5 text-[#E50078]" />
+                        <FileCheck2 className="h-3.5 w-3.5 text-[#B9DFBC]" />
                         Ver contrato · {linkedContract.folio} ({CONTRACT_STATUS_LABELS[linkedContract.status]})
                       </FestivaButton>
-                    );
-                  }
-                  return (
-                    <FestivaButton
-                      variant="secondary"
-                      size="sm"
-                      disabled={generatingContractForId === q.id}
-                      onClick={() => handleGenerateMissingContract(q)}
-                    >
-                      <FileCheck2 className="h-3.5 w-3.5 text-[#E50078]" />
-                      {generatingContractForId === q.id ? 'Generando contrato...' : 'Generar contrato PDF'}
-                    </FestivaButton>
-                  );
-                })()}
-              </div>
-            </article>
-          ))}
+                    ) : (
+                      <FestivaButton
+                        variant="secondary"
+                        size="sm"
+                        disabled={generatingContractForId === q.id}
+                        onClick={() => handleGenerateMissingContract(q)}
+                      >
+                        <FileCheck2 className="h-3.5 w-3.5 text-[#C81E2B]" />
+                        {generatingContractForId === q.id ? 'Generando contrato...' : 'Formalizar contrato'}
+                      </FestivaButton>
+                    )
+                  )}
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
     </div>

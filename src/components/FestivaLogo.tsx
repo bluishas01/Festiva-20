@@ -1,4 +1,5 @@
 import React from 'react';
+import { AppleMarkSVG } from './AppleIllustrations';
 
 interface FestivaLogoProps {
   size?: 'sm' | 'md' | 'lg';
@@ -13,21 +14,26 @@ export const FestivaLogo: React.FC<FestivaLogoProps> = ({
 }) => {
   const wordmarkClass =
     size === 'sm' ? 'text-xl' : size === 'lg' ? 'text-3xl' : 'text-2xl';
+  const appleClass =
+    size === 'sm' ? 'h-6 w-6' : size === 'lg' ? 'h-9 w-9' : 'h-7 w-7';
 
   return (
     <span className="inline-flex flex-col leading-none whitespace-nowrap shrink-0 select-none">
-      <span
-        className={`font-display ${wordmarkClass} font-extrabold tracking-[0.06em] ${
-          inverted ? 'text-white' : 'text-[#0B0B0D]'
-        }`}
-      >
-        <span className="text-[#E50078]">F</span>
-        <span>ESTIVA</span>
+      <span className="inline-flex items-center gap-1.5">
+        <AppleMarkSVG className={`${appleClass} shrink-0`} />
+        <span
+          className={`font-display ${wordmarkClass} font-extrabold tracking-[0.06em] ${
+            inverted ? 'text-white' : 'text-[#1F1112]'
+          }`}
+        >
+          <span className={inverted ? 'text-[#FCD5D8]' : 'text-[#C81E2B]'}>F</span>
+          <span>ESTIVA</span>
+        </span>
       </span>
       {showTagline && (
         <span
           className={`mt-1 text-[11px] font-medium tracking-normal ${
-            inverted ? 'text-white/75' : 'text-[#777982]'
+            inverted ? 'text-white/80' : 'text-[#6E5A58]'
           }`}
         >
           Todo para tu evento, sin complicarte.
@@ -50,12 +56,21 @@ export const FestivaMonogram: React.FC<FestivaMonogramProps> = ({
 }) => {
   const sizeClass =
     size === 'sm'
-      ? 'h-10 w-10 text-xl'
+      ? 'h-10 w-10'
       : size === 'lg'
-        ? 'h-16 w-16 text-3xl'
+        ? 'h-16 w-16'
         : size === 'xl'
-          ? 'h-20 w-20 text-4xl'
-          : 'h-14 w-14 text-2xl';
+          ? 'h-20 w-20'
+          : 'h-14 w-14';
+
+  const iconSizeClass =
+    size === 'sm'
+      ? 'h-6 w-6'
+      : size === 'lg'
+        ? 'h-10 w-10'
+        : size === 'xl'
+          ? 'h-12 w-12'
+          : 'h-8 w-8';
 
   const radiusClass =
     shape === 'circle'
@@ -67,9 +82,9 @@ export const FestivaMonogram: React.FC<FestivaMonogramProps> = ({
   return (
     <div
       aria-hidden="true"
-      className={`inline-flex items-center justify-center bg-[#0B0B0D] font-display font-extrabold text-[#E50078] shrink-0 select-none ${sizeClass} ${radiusClass} ${className}`}
+      className={`inline-flex items-center justify-center border border-[#B9DFBC] bg-[#EDF7EE] shrink-0 select-none ${sizeClass} ${radiusClass} ${className}`}
     >
-      F
+      <AppleMarkSVG className={iconSizeClass} />
     </div>
   );
 };

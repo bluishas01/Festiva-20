@@ -32,15 +32,16 @@ import {
   CreditCard,
   AlertCircle,
   FileCheck2,
+  Camera,
+  Upload,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType, getAuthHeaders } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { CONTRACT_STATUS_LABELS } from '../lib/contractEngine';
+import { uploadUserPhoto } from '../lib/marketplaceService';
 import {
-  CURATED_COVERS,
-  DEMO_BUDGET_ITEMS,
-  DEMO_DASHBOARD_EVENTS,
   EVENT_CATEGORIES,
+  OPERATING_ZONE,
   formatDateEs,
   formatMXN,
   type ContractRecord,
@@ -59,7 +60,8 @@ import {
   type TransactionMethod,
   type TransactionType,
 } from '../types/festiva';
-import { DemoNoticeBanner, EmptyState, ErrorBanner, LoadingSkeleton } from './UIStates';
+import { EmptyState, ErrorBanner, LoadingSkeleton } from './UIStates';
+import { AppleMiniPair } from './AppleIllustrations';
 import {
   FestivaButton,
   FestivaCard,
@@ -138,8 +140,9 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
   const [evGuests, setEvGuests] = useState(120);
   const [evBudget, setEvBudget] = useState(60000);
   const [evDesc, setEvDesc] = useState('');
-  const [evCover, setEvCover] = useState<string>(CURATED_COVERS[0].url);
+  const [evCover, setEvCover] = useState<string>('');
   const [evStatus, setEvStatus] = useState<EventStatus>('planning');
+
   const [savingEvent, setSavingEvent] = useState(false);
 
   // Selected event subcollections
@@ -306,6 +309,33 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
     };
   }, [user, selectedEvent?.id]);
 
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const coverFileInputRef = React.useRef<HTMLInputElement | null>(null);
+
+  async function handleUploadCoverFile(file: File, targetEventId?: string) {
+    if (!user) return;
+    setUploadingCover(true);
+    setFormError(null);
+    try {
+      const res = await uploadUserPhoto({
+        file,
+        userId: user.uid,
+        scope: targetEventId ? `event_${targetEventId}` : 'event_cover',
+      });
+      setEvCover(res.imageUrl);
+      if (targetEventId) {
+        await updateDoc(doc(db, 'events', targetEventId), {
+          coverImage: res.imageUrl,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'No se pudo subir la fotografía.');
+    } finally {
+      setUploadingCover(false);
+    }
+  }
+
   function openNewEventModal(defaultCategory?: string) {
     setEditingEvent(null);
     setFormError(null);
@@ -320,11 +350,11 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
     setEvDate(d.toISOString().slice(0, 10));
     setEvTime('18:00');
     setEvLocation('');
-    setEvCity(profile?.city || 'Acámbaro');
+    setEvCity('Acámbaro');
     setEvGuests(100);
     setEvBudget(50000);
     setEvDesc('');
-    setEvCover(CURATED_COVERS[0].url);
+    setEvCover('');
     setEvStatus('planning');
     setShowEventModal(true);
   }
@@ -337,12 +367,13 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
     setEvDate(ev.date);
     setEvTime(ev.time || '18:00');
     setEvLocation(ev.location);
-    setEvCity(ev.city || 'Acámbaro');
+    setEvCity('Acámbaro');
     setEvGuests(ev.estimatedGuests);
     setEvBudget(ev.budget);
     setEvDesc(ev.description || '');
-    setEvCover(ev.coverImage || CURATED_COVERS[0].url);
+    setEvCover(ev.coverImage || '');
     setEvStatus(ev.status);
+
     setShowEventModal(true);
   }
 
@@ -822,7 +853,13 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
         ? 'Tu presupuesto'
         : 'Mis fiestas';
 
-  const featuredCardEvent = selectedEvent || DEMO_DASHBOARD_EVENTS[0];
+  const featuredCardEvent = selectedEvent || events[0] || {
+    name: 'Mi Fiesta en Acámbaro',
+    date: '2026-10-24',
+    location: 'Zona Centro',
+    city: 'Acámbaro',
+    status: 'planning',
+  };
   const isFeaturedDemo = !selectedEvent;
 
   const coreServiceRows: Array<{ label: string; slug: string; keywords: string[] }> = [
@@ -866,13 +903,16 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
 
       {/* Header & Event Selector */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          {sectionKicker && sectionMode !== 'events' && (
-            <p className="text-xs font-bold uppercase tracking-[0.08em] text-[#E50078] mb-1">
-              {sectionKicker}
-            </p>
-          )}
-          <h1 className="font-display text-3xl font-extrabold text-[#0B0B0D]">{sectionDefaultTitle}</h1>
+        <div className="flex items-center gap-3">
+          <AppleMiniPair className="h-9 w-12 shrink-0" />
+          <div>
+            {sectionKicker && sectionMode !== 'events' && (
+              <p className="text-xs font-bold uppercase tracking-[0.08em] text-[#2E7D32] mb-0.5">
+                {sectionKicker}
+              </p>
+            )}
+            <h1 className="font-display text-3xl font-extrabold text-[#1F1112]">{sectionDefaultTitle}</h1>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -902,22 +942,20 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
       </div>
 
       {/* Page 5 Featured Next Event + Service Checklist + Dashed Nueva Fiesta Button */}
-      {sectionMode === 'events' && (
+      {sectionMode === 'events' && selectedEvent && (
         <div className="space-y-4">
           <FestivaHighlightSection
-            kicker={`TU PRÓXIMA FIESTA${isFeaturedDemo ? ' · EJEMPLO' : ''}`}
-            title={featuredCardEvent.name}
-            subtitle={`${formatDateEs(featuredCardEvent.date)} · ${featuredCardEvent.location}${featuredCardEvent.city ? `, ${featuredCardEvent.city}` : ''}`}
+            kicker="TU PRÓXIMA FIESTA"
+            title={selectedEvent.name}
+            subtitle={`${formatDateEs(selectedEvent.date)} · ${selectedEvent.location}${selectedEvent.city ? `, ${selectedEvent.city}` : ''}`}
             rightBadge={
-              selectedEvent ? (
-                <span className="text-xs font-medium text-[#B8BAC4]">
-                  {EVENT_STATUS_LABELS[selectedEvent.status]}
-                </span>
-              ) : undefined
+              <span className="text-xs font-medium text-[#FADADD]">
+                {EVENT_STATUS_LABELS[selectedEvent.status]}
+              </span>
             }
           />
 
-          <FestivaCard padding="none" className="overflow-hidden divide-y divide-[#D9DADF]">
+          <FestivaCard padding="none" className="overflow-hidden border-t-4 border-t-[#2E7D32] divide-y divide-[#E5D7D3]">
             {coreServiceRows.map((row) => {
               const rowStatus = getCoreRowStatus(row.keywords);
               const badgeTone =
@@ -927,7 +965,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                   key={row.slug}
                   className="flex items-center justify-between gap-3 px-5 py-4"
                 >
-                  <span className="text-sm sm:text-base font-bold text-[#0B0B0D]">{row.label}</span>
+                  <span className="text-sm sm:text-base font-bold text-[#1F1112]">{row.label}</span>
                   <div className="flex items-center gap-3">
                     <FestivaStatusBadge tone={badgeTone}>
                       {rowStatus}
@@ -948,9 +986,9 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
           <button
             type="button"
             onClick={() => openNewEventModal()}
-            className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#D9DADF] bg-transparent px-4 py-3 text-sm font-bold text-[#0B0B0D] hover:border-[#0B0B0D] hover:bg-white transition-colors"
+            className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[#E5D7D3] bg-transparent px-4 py-3 text-sm font-bold text-[#1F1112] hover:border-[#2E7D32] hover:bg-[#EDF7EE]/50 transition-colors"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4 text-[#2E7D32]" />
             Nueva fiesta
           </button>
         </div>
@@ -958,139 +996,43 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
 
       {!selectedEvent ? (
         <div className="space-y-6">
-          {sectionMode !== 'events' && (
-            <EmptyState
-              icon={sectionMode === 'invitations' ? QrCode : Wallet}
-              title={
-                sectionMode === 'invitations'
-                  ? 'Todavía no tienes fiestas para invitar'
-                  : 'Todavía no tienes fiestas con presupuesto'
-              }
-              description={
-                isDemoSession
-                  ? 'Estás viendo un ejemplo. Puedes probar cómo se arma una fiesta o entrar a tu cuenta para guardar la tuya.'
-                  : '¿Qué vamos a celebrar? Elige fecha, lugar, invitados y lo que tienes para gastar para activar tus tareas, mesas, QR y cuentas.'
-              }
-              actionLabel="Crear mi fiesta"
-              onAction={() => openNewEventModal()}
-              secondaryLabel={isDemoSession && onRequireAuth ? 'Iniciar sesión' : undefined}
-              onSecondaryAction={isDemoSession ? onRequireAuth : undefined}
-            />
-          )}
-
-          <DemoNoticeBanner
-            title="Vista de ejemplo · Así se verá tu fiesta"
-            description={
+          <EmptyState
+            icon={sectionMode === 'invitations' ? QrCode : sectionMode === 'budget' ? Wallet : CalendarDays}
+            title={
               sectionMode === 'invitations'
-                ? 'Así se ve tu invitación con QR y confirmaciones cuando armes tu primera fiesta.'
+                ? 'No tienes eventos para enviar invitaciones'
                 : sectionMode === 'budget'
-                  ? 'Un ejemplo claro de cómo llevas el control de tu dinero, anticipos y lo que falta por pagar en MXN.'
-                  : 'Arriba ves un ejemplo de tu próxima fiesta. Crea la tuya para activar calendario, invitados, invitaciones QR y gastos en MXN.'
+                  ? 'No tienes presupuestos registrados'
+                  : 'Aún no has creado tu primer evento'
             }
-            actionLabel={isDemoSession && onRequireAuth ? 'Iniciar sesión' : undefined}
-            onAction={isDemoSession ? onRequireAuth : undefined}
+            description="Elige fecha, lugar en Acámbaro y número de invitados para activar tareas, mesas, invitaciones QR y control de presupuesto."
+            actionLabel="Crear mi fiesta en Acámbaro"
+            onAction={() => openNewEventModal()}
           />
 
-          {sectionMode === 'invitations' && (
-            <FestivaCard padding="lg" className="flex flex-col sm:flex-row items-center gap-6">
-              <div className="rounded-2xl border border-[#D9DADF] bg-white p-3 shrink-0">
-                <QRCodeSVG
-                  value={`${window.location.origin}/?demo=invitacion`}
-                  size={132}
-                  bgColor="#FFFFFF"
-                  fgColor="#0B0B0D"
-                />
-              </div>
-              <div className="space-y-2 text-center sm:text-left">
-                <p className="text-xs font-bold text-[#E50078]">Ejemplo ilustrativo</p>
-                <h3 className="font-display text-2xl font-extrabold text-[#0B0B0D]">
-                  {DEMO_DASHBOARD_EVENTS[0].name}
-                </h3>
-                <p className="text-xs text-[#777982]">
-                  {formatDateEs(DEMO_DASHBOARD_EVENTS[0].date)} · {DEMO_DASHBOARD_EVENTS[0].time} hrs ·{' '}
-                  {DEMO_DASHBOARD_EVENTS[0].location}, {DEMO_DASHBOARD_EVENTS[0].city}
-                </p>
-                <p className="text-xs text-[#777982]">
-                  Incluye enlace para mandar por WhatsApp, código QR y confirmaciones de tus invitados.
-                </p>
-              </div>
-            </FestivaCard>
-          )}
-
-          {sectionMode === 'budget' && (
-            <FestivaCard className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D9DADF] pb-3">
-                <div>
-                  <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">
-                    Ejemplo de gastos en MXN
-                  </h3>
-                  <p className="text-xs text-[#777982]">
-                    Presupuesto de ejemplo: {formatMXN(145000)} · Pagado: {formatMXN(44500)}
-                  </p>
-                </div>
-                <FestivaStatusBadge tone="magenta">Ejemplo</FestivaStatusBadge>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-[#D9DADF] text-[#777982]">
-                      <th className="py-2 pr-3 font-medium">Concepto</th>
-                      <th className="py-2 pr-3 font-medium text-right">Total</th>
-                      <th className="py-2 pr-3 font-medium text-right">Pagado</th>
-                      <th className="py-2 pr-3 font-medium text-right">Pendiente</th>
-                      <th className="py-2 font-medium">Estado</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#D9DADF]">
-                    {DEMO_BUDGET_ITEMS.map((item) => (
-                      <tr key={item.id}>
-                        <td className="py-2.5 pr-3">
-                          <p className="font-bold text-[#0B0B0D]">{item.concept}</p>
-                          <p className="text-[11px] text-[#777982]">
-                            {item.category} · {item.providerName}
-                          </p>
-                        </td>
-                        <td className="py-2.5 pr-3 text-right font-mono tabular-nums">{formatMXN(item.totalAmount)}</td>
-                        <td className="py-2.5 pr-3 text-right font-mono text-emerald-700 tabular-nums">
-                          {formatMXN(item.paidAmount)}
-                        </td>
-                        <td className="py-2.5 pr-3 text-right font-mono text-amber-700 tabular-nums">
-                          {formatMXN(Math.max(0, item.totalAmount - item.paidAmount))}
-                        </td>
-                        <td className="py-2.5 text-[#777982]">{item.statusLabel}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </FestivaCard>
-          )}
-
-          {sectionMode === 'events' && (
-            <FestivaCard className="space-y-3">
-              <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">
-                ¿Qué vamos a celebrar?
-              </h3>
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
-                {EVENT_CATEGORIES.map((category) => (
-                  <button
-                    key={category}
-                    type="button"
-                    onClick={() => openNewEventModal(category)}
-                    className="flex min-h-[44px] items-center justify-between rounded-2xl border border-[#D9DADF] bg-[#F2F3F6] px-3.5 py-2 text-left text-xs font-bold text-[#0B0B0D] hover:border-[#E50078]/60 hover:bg-white transition-colors"
-                  >
-                    <span className="truncate">{category}</span>
-                    <Plus className="h-3.5 w-3.5 shrink-0 text-[#E50078]" />
-                  </button>
-                ))}
-              </div>
-            </FestivaCard>
-          )}
+          <FestivaCard className="space-y-3">
+            <h3 className="font-display text-lg font-extrabold text-[#1F1112]">
+              ¿Qué vamos a celebrar en Acámbaro?
+            </h3>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+              {EVENT_CATEGORIES.map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  onClick={() => openNewEventModal(category)}
+                  className="flex min-h-[44px] items-center justify-between rounded-2xl border border-[#E5D7D3] bg-[#FAF7F5] px-3.5 py-2 text-left text-xs font-bold text-[#1F1112] hover:border-[#C81E2B]/60 hover:bg-white transition-colors"
+                >
+                  <span className="truncate">{category}</span>
+                  <Plus className="h-3.5 w-3.5 shrink-0 text-[#C81E2B]" />
+                </button>
+              ))}
+            </div>
+          </FestivaCard>
         </div>
       ) : (
         <>
           {/* Sub-navigation bar */}
-          <div className="no-print flex items-center gap-1 overflow-x-auto rounded-2xl border border-[#D9DADF] bg-[#E8E9EE] p-1">
+          <div className="no-print flex items-center gap-1 overflow-x-auto rounded-2xl border border-[#E5D7D3] bg-[#F2EAE7] p-1">
             {[
               { id: 'overview', label: 'Resumen y fechas', icon: CalendarDays },
               { id: 'tasks', label: `Pendientes (${tasks.length})`, icon: CheckSquare },
@@ -1107,10 +1049,10 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                   type="button"
                   onClick={() => setSubTab(item.id as WorkspaceSubTab)}
                   className={`inline-flex min-h-[40px] items-center gap-2 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors whitespace-nowrap shrink-0 ${
-                    active ? 'bg-[#0B0B0D] text-white shadow-xs' : 'text-[#777982] hover:text-[#0B0B0D]'
+                    active ? 'bg-[#2E7D32] text-white shadow-xs' : 'text-[#6E5A58] hover:text-[#1F1112]'
                   }`}
                 >
-                  <Icon className={`h-3.5 w-3.5 ${active ? 'text-[#E50078]' : 'text-[#777982]'}`} />
+                  <Icon className={`h-3.5 w-3.5 ${active ? 'text-white' : 'text-[#6E5A58]'}`} />
                   {item.label}
                 </button>
               );
@@ -1122,37 +1064,55 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <div className="lg:col-span-5 space-y-4">
                 <FestivaCard padding="none" className="overflow-hidden">
-                  <div className="h-44 bg-[#FDF0F6]">
-                    <img
-                      src={selectedEvent.coverImage || CURATED_COVERS[0].url}
-                      alt={selectedEvent.name}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
-                    />
+                  <div className="relative h-44 bg-[#FDF1F2] group overflow-hidden flex items-center justify-center">
+                    {selectedEvent.coverImage ? (
+                      <img
+                        src={selectedEvent.coverImage}
+                        alt={selectedEvent.name}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="text-center p-4 space-y-1">
+                        <Camera className="mx-auto h-8 w-8 text-[#C81E2B]/60" />
+                        <p className="text-xs font-bold text-[#1F1112]">Sin fotografía de portada</p>
+                        <p className="text-[11px] text-[#6E5A58]">Sube tu propia foto del evento</p>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => coverFileInputRef.current?.click()}
+                      disabled={uploadingCover}
+                      className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-xl border border-white/40 bg-black/65 px-3 py-1.5 text-xs font-semibold text-white shadow-md backdrop-blur-xs hover:bg-black/80 transition-colors"
+                    >
+                      <Camera className="h-3.5 w-3.5" />
+                      {uploadingCover ? 'Subiendo...' : selectedEvent.coverImage ? 'Cambiar foto' : 'Subir foto'}
+                    </button>
                   </div>
+
                   <div className="p-5 space-y-3">
-                    <p className="text-xs text-[#777982]">
+                    <p className="text-xs text-[#6E5A58]">
                       {selectedEvent.category} · {EVENT_STATUS_LABELS[selectedEvent.status]}
                     </p>
-                    <h2 className="font-display text-xl font-extrabold text-[#0B0B0D]">{selectedEvent.name}</h2>
+                    <h2 className="font-display text-xl font-extrabold text-[#1F1112]">{selectedEvent.name}</h2>
                     {selectedEvent.description && (
-                      <p className="text-xs leading-relaxed text-[#777982]">{selectedEvent.description}</p>
+                      <p className="text-xs leading-relaxed text-[#6E5A58]">{selectedEvent.description}</p>
                     )}
-                    <div className="space-y-1.5 pt-2 border-t border-[#D9DADF] text-xs text-[#777982]">
+                    <div className="space-y-1.5 pt-2 border-t border-[#E5D7D3] text-xs text-[#6E5A58]">
                       <p className="flex items-center gap-2">
-                        <CalendarDays className="h-3.5 w-3.5 text-[#E50078]" />
+                        <CalendarDays className="h-3.5 w-3.5 text-[#C81E2B]" />
                         <span>{formatDateEs(selectedEvent.date)} {selectedEvent.time ? `· ${selectedEvent.time} hrs` : ''}</span>
                       </p>
                       <p className="flex items-center gap-2">
-                        <MapPin className="h-3.5 w-3.5 text-[#E50078]" />
+                        <MapPin className="h-3.5 w-3.5 text-[#C81E2B]" />
                         <span>{selectedEvent.location}{selectedEvent.city ? `, ${selectedEvent.city}` : ''}</span>
                       </p>
                       <p className="flex items-center gap-2 tabular-nums">
-                        <Users className="h-3.5 w-3.5 text-[#E50078]" />
+                        <Users className="h-3.5 w-3.5 text-[#C81E2B]" />
                         <span>{selectedEvent.estimatedGuests} estimados · {confirmedSeats} lugares confirmados</span>
                       </p>
-                      <p className="flex items-center gap-2 font-mono tabular-nums text-[#0B0B0D]">
-                        <Wallet className="h-3.5 w-3.5 text-[#E50078]" />
+                      <p className="flex items-center gap-2 font-mono tabular-nums text-[#1F1112]">
+                        <Wallet className="h-3.5 w-3.5 text-[#C81E2B]" />
                         <span>Presupuesto: {formatMXN(selectedEvent.budget)}</span>
                       </p>
                     </div>
@@ -1183,20 +1143,20 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
               {/* Interactive Calendar & Reminders */}
               <div className="lg:col-span-7 space-y-4">
                 <FestivaCard>
-                  <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#D9DADF]">
+                  <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#E5D7D3]">
                     <div>
-                      <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">Calendario del evento</h3>
-                      <p className="text-xs text-[#777982]">Fecha principal, tareas programadas y vencimientos de pagos</p>
+                      <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Calendario del evento</h3>
+                      <p className="text-xs text-[#6E5A58]">Fecha principal, tareas programadas y vencimientos de pagos</p>
                     </div>
                     <input
                       type="month"
                       value={calYearMonth}
                       onChange={(e) => setCalYearMonth(e.target.value)}
-                      className="min-h-[38px] rounded-lg border border-[#D9DADF] px-2.5 text-xs font-mono text-[#0B0B0D] focus:border-[#E50078] focus:outline-none"
+                      className="min-h-[38px] rounded-lg border border-[#E5D7D3] px-2.5 text-xs font-mono text-[#1F1112] focus:border-[#C81E2B] focus:outline-none"
                     />
                   </div>
 
-                  <div className="mt-4 grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-[#777982]">
+                  <div className="mt-4 grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-[#6E5A58]">
                     {['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'].map((d) => (
                       <div key={d} className="py-1">{d}</div>
                     ))}
@@ -1212,14 +1172,14 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                           key={cell.iso}
                           className={`h-14 rounded-lg border p-1.5 text-left transition-colors ${
                             isEventDay
-                              ? 'border-[#E50078] bg-[#FDF0F6] text-[#E50078]'
-                              : 'border-[#D9DADF]/80 bg-[#F2F3F6]'
+                              ? 'border-[#C81E2B] bg-[#FDF1F2] text-[#C81E2B]'
+                              : 'border-[#E5D7D3]/80 bg-[#FAF7F5]'
                           }`}
                         >
                           <span className="font-mono text-xs font-semibold tabular-nums">{cell.day}</span>
                           {isEventDay && <p className="text-[10px] font-semibold truncate">Día evento</p>}
                           {!isEventDay && dayTasks.length > 0 && (
-                            <p className="text-[10px] text-[#0B0B0D] truncate">{dayTasks.length} tarea</p>
+                            <p className="text-[10px] text-[#1F1112] truncate">{dayTasks.length} tarea</p>
                           )}
                           {!isEventDay && dayPayments.length > 0 && (
                             <p className="text-[10px] text-amber-800 truncate">Pago</p>
@@ -1232,16 +1192,16 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
 
                 {/* Recordatorios próximos */}
                 <FestivaCard>
-                  <h3 className="text-sm font-bold text-[#0B0B0D]">Recordatorios próximos</h3>
+                  <h3 className="text-sm font-bold text-[#1F1112]">Recordatorios próximos</h3>
                   <div className="mt-3 space-y-2 text-xs">
                     {tasks.filter((t) => !t.completed).slice(0, 4).map((t) => (
-                      <div key={t.id} className="flex items-center justify-between border-b border-[#D9DADF] pb-2">
-                        <span className="text-[#0B0B0D]">{t.title}</span>
-                        <span className="font-mono text-[#777982]">{t.dueDate ? formatDateEs(t.dueDate) : 'Sin fecha'}</span>
+                      <div key={t.id} className="flex items-center justify-between border-b border-[#E5D7D3] pb-2">
+                        <span className="text-[#1F1112]">{t.title}</span>
+                        <span className="font-mono text-[#6E5A58]">{t.dueDate ? formatDateEs(t.dueDate) : 'Sin fecha'}</span>
                       </div>
                     ))}
                     {tasks.filter((t) => !t.completed).length === 0 && (
-                      <p className="text-[#777982]">No hay tareas pendientes registradas para este evento.</p>
+                      <p className="text-[#6E5A58]">No hay tareas pendientes registradas para este evento.</p>
                     )}
                   </div>
                 </FestivaCard>
@@ -1253,9 +1213,9 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
           {subTab === 'tasks' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <form onSubmit={handleAddTask} className="lg:col-span-4 festiva-card rounded-3xl p-5 space-y-3 h-fit">
-                <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">Agregar pendiente o actividad</h3>
+                <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Agregar pendiente o actividad</h3>
                 <div>
-                  <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Descripción</label>
+                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Descripción</label>
                   <input
                     type="text"
                     required
@@ -1268,7 +1228,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                 </div>
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Tipo</label>
+                    <label className="block text-xs font-semibold text-[#1F1112] mb-1">Tipo</label>
                     <select
                       value={taskPhase}
                       onChange={(e) => setTaskPhase(e.target.value as TaskPhase)}
@@ -1279,7 +1239,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Prioridad</label>
+                    <label className="block text-xs font-semibold text-[#1F1112] mb-1">Prioridad</label>
                     <select
                       value={taskPriority}
                       onChange={(e) => setTaskPriority(e.target.value as TaskPriority)}
@@ -1293,7 +1253,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                 </div>
                 {taskPhase === 'checklist' ? (
                   <div>
-                    <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Fecha límite</label>
+                    <label className="block text-xs font-semibold text-[#1F1112] mb-1">Fecha límite</label>
                     <input
                       type="date"
                       value={taskDueDate}
@@ -1303,7 +1263,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                   </div>
                 ) : (
                   <div>
-                    <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Horario (ej. 19:30)</label>
+                    <label className="block text-xs font-semibold text-[#1F1112] mb-1">Horario (ej. 19:30)</label>
                     <input
                       type="time"
                       value={taskTimeSlot}
@@ -1319,11 +1279,11 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
 
               <div className="lg:col-span-8 space-y-6">
                 <FestivaCard>
-                  <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">Lista de pendientes</h3>
+                  <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Lista de pendientes</h3>
                   {tasks.filter((t) => t.phase === 'checklist').length === 0 ? (
-                    <p className="mt-3 text-xs text-[#777982]">Todavía no tienes pendientes. Agrega tus tareas o pídele ideas a tu asistente FESTIVA.</p>
+                    <p className="mt-3 text-xs text-[#6E5A58]">Todavía no tienes pendientes. Agrega tus tareas o pídele ideas a tu asistente FESTIVA.</p>
                   ) : (
-                    <ul className="mt-3 divide-y divide-[#D9DADF]">
+                    <ul className="mt-3 divide-y divide-[#E5D7D3]">
                       {tasks
                         .filter((t) => t.phase === 'checklist')
                         .map((t) => (
@@ -1335,16 +1295,16 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                             >
                               <span
                                 className={`flex h-5 w-5 items-center justify-center rounded border shrink-0 ${
-                                  t.completed ? 'border-[#E50078] bg-[#E50078] text-white' : 'border-[#777982]'
+                                  t.completed ? 'border-[#C81E2B] bg-[#C81E2B] text-white' : 'border-[#6E5A58]'
                                 }`}
                               >
                                 {t.completed && <Check className="h-3.5 w-3.5" />}
                               </span>
                               <div className="min-w-0">
-                                <p className={`text-sm truncate ${t.completed ? 'line-through text-[#777982]' : 'text-[#0B0B0D]'}`}>
+                                <p className={`text-sm truncate ${t.completed ? 'line-through text-[#6E5A58]' : 'text-[#1F1112]'}`}>
                                   {t.title}
                                 </p>
-                                <p className="text-xs text-[#777982]">
+                                <p className="text-xs text-[#6E5A58]">
                                   Prioridad {t.priority} {t.dueDate ? `· ${formatDateEs(t.dueDate)}` : ''}
                                 </p>
                               </div>
@@ -1352,7 +1312,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                             <button
                               type="button"
                               onClick={() => handleDeleteTask(t.id)}
-                              className="p-2 text-[#777982] hover:text-red-700"
+                              className="p-2 text-[#6E5A58] hover:text-red-700"
                               aria-label="Eliminar tarea"
                             >
                               <Trash2 className="h-4 w-4" />
@@ -1364,27 +1324,27 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                 </FestivaCard>
 
                 <FestivaCard>
-                  <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">Cronograma del día del evento</h3>
+                  <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Cronograma del día del evento</h3>
                   {tasks.filter((t) => t.phase === 'timeline').length === 0 ? (
-                    <p className="mt-3 text-xs text-[#777982]">Agrega horarios clave (recepción, banquete, vals, pastel) para coordinar tu evento.</p>
+                    <p className="mt-3 text-xs text-[#6E5A58]">Agrega horarios clave (recepción, banquete, vals, pastel) para coordinar tu evento.</p>
                   ) : (
-                    <ul className="mt-3 divide-y divide-[#D9DADF]">
+                    <ul className="mt-3 divide-y divide-[#E5D7D3]">
                       {tasks
                         .filter((t) => t.phase === 'timeline')
                         .sort((a, b) => (a.timeSlot || '').localeCompare(b.timeSlot || ''))
                         .map((t) => (
                           <li key={t.id} className="py-3 flex items-center justify-between gap-3">
                             <div className="flex items-center gap-3 min-w-0">
-                              <span className="font-mono text-xs font-bold text-[#E50078] tabular-nums shrink-0 flex items-center gap-1">
+                              <span className="font-mono text-xs font-bold text-[#C81E2B] tabular-nums shrink-0 flex items-center gap-1">
                                 <Clock className="h-3.5 w-3.5" />
                                 {t.timeSlot || '--:--'}
                               </span>
-                              <span className="text-sm text-[#0B0B0D] truncate">{t.title}</span>
+                              <span className="text-sm text-[#1F1112] truncate">{t.title}</span>
                             </div>
                             <button
                               type="button"
                               onClick={() => handleDeleteTask(t.id)}
-                              className="p-2 text-[#777982] hover:text-red-700"
+                              className="p-2 text-[#6E5A58] hover:text-red-700"
                             >
                               <Trash2 className="h-4 w-4" />
                             </button>
@@ -1410,7 +1370,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <div className="lg:col-span-4 space-y-5">
                   <form onSubmit={handleAddGuest} className="festiva-card rounded-3xl p-5 space-y-3">
-                    <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">Registrar invitado</h3>
+                    <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Registrar invitado</h3>
                     <input
                       type="text"
                       required
@@ -1439,7 +1399,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Acompañantes adicionales</label>
+                      <label className="block text-xs font-semibold text-[#1F1112] mb-1">Acompañantes adicionales</label>
                       <input
                         type="number"
                         min={0}
@@ -1455,7 +1415,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                   </form>
 
                   <form onSubmit={handleAddTable} className="festiva-card rounded-3xl p-5 space-y-3">
-                    <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">Distribución de mesas</h3>
+                    <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Distribución de mesas</h3>
                     <input
                       type="text"
                       required
@@ -1495,8 +1455,8 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                             .filter((g) => g.tableId === tbl.id)
                             .reduce((s, g) => s + 1 + g.companions, 0);
                           return (
-                            <div key={tbl.id} className="rounded-xl border border-[#D9DADF] bg-[#F2F3F6] p-2.5 text-xs">
-                              <div className="flex items-center justify-between font-semibold text-[#0B0B0D]">
+                            <div key={tbl.id} className="rounded-xl border border-[#E5D7D3] bg-[#FAF7F5] p-2.5 text-xs">
+                              <div className="flex items-center justify-between font-semibold text-[#1F1112]">
                                 <span>{tbl.name}</span>
                                 <span className="font-mono tabular-nums">{assignedSeats}/{tbl.capacity}</span>
                               </div>
@@ -1509,8 +1469,8 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                 </div>
 
                 <FestivaCard className="lg:col-span-8">
-                  <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#D9DADF]">
-                    <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">Invitados</h3>
+                  <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#E5D7D3]">
+                    <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Invitados</h3>
                     <FestivaButton type="button" variant="secondary" size="sm" onClick={handleExportGuestsCSV}>
                       <Download className="h-3.5 w-3.5" />
                       Exportar CSV
@@ -1518,12 +1478,12 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                   </div>
 
                   {guests.length === 0 ? (
-                    <p className="mt-4 text-xs text-[#777982]">Todavía no tienes invitados en la lista.</p>
+                    <p className="mt-4 text-xs text-[#6E5A58]">Todavía no tienes invitados en la lista.</p>
                   ) : (
                     <div className="mt-3 overflow-x-auto">
                       <table className="w-full text-left text-xs">
                         <thead>
-                          <tr className="border-b border-[#D9DADF] text-[#777982]">
+                          <tr className="border-b border-[#E5D7D3] text-[#6E5A58]">
                             <th className="py-2.5 pr-3 font-semibold">Invitado</th>
                             <th className="py-2.5 pr-3 font-semibold">Lugares</th>
                             <th className="py-2.5 pr-3 font-semibold">RSVP</th>
@@ -1532,19 +1492,19 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                             <th className="py-2.5 text-right font-semibold">Acción</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-[#D9DADF]">
+                        <tbody className="divide-y divide-[#E5D7D3]">
                           {guests.map((g) => (
-                            <tr key={g.id} className="hover:bg-[#F2F3F6]">
+                            <tr key={g.id} className="hover:bg-[#FAF7F5]">
                               <td className="py-2.5 pr-3">
-                                <p className="font-semibold text-[#0B0B0D]">{g.fullName}</p>
-                                <p className="text-[11px] text-[#777982]">{g.groupName} {g.phone ? `· ${g.phone}` : ''}</p>
+                                <p className="font-semibold text-[#1F1112]">{g.fullName}</p>
+                                <p className="text-[11px] text-[#6E5A58]">{g.groupName} {g.phone ? `· ${g.phone}` : ''}</p>
                               </td>
-                              <td className="py-2.5 pr-3 font-mono tabular-nums text-[#0B0B0D]">1 + {g.companions}</td>
+                              <td className="py-2.5 pr-3 font-mono tabular-nums text-[#1F1112]">1 + {g.companions}</td>
                               <td className="py-2.5 pr-3">
                                 <select
                                   value={g.rsvpStatus}
                                   onChange={(e) => handleUpdateGuest(g.id, { rsvpStatus: e.target.value as EventGuest['rsvpStatus'] })}
-                                  className="rounded-lg border border-[#D9DADF] bg-white px-2 py-1 text-xs text-[#0B0B0D]"
+                                  className="rounded-lg border border-[#E5D7D3] bg-white px-2 py-1 text-xs text-[#1F1112]"
                                 >
                                   <option value="pending">Pendiente</option>
                                   <option value="confirmed">Confirmado</option>
@@ -1561,7 +1521,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                                       tableName: tbl?.name || '',
                                     });
                                   }}
-                                  className="rounded-lg border border-[#D9DADF] bg-white px-2 py-1 text-xs text-[#0B0B0D]"
+                                  className="rounded-lg border border-[#E5D7D3] bg-white px-2 py-1 text-xs text-[#1F1112]"
                                 >
                                   <option value="">Sin asignar</option>
                                   {tables.map((t) => (
@@ -1574,7 +1534,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                                   type="button"
                                   onClick={() => handleUpdateGuest(g.id, { checkedIn: !g.checkedIn })}
                                   className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                                    g.checkedIn ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-[#E8E9EE] text-[#777982]'
+                                    g.checkedIn ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-[#F2EAE7] text-[#6E5A58]'
                                   }`}
                                 >
                                   {g.checkedIn ? 'Presente' : 'Marcar entrada'}
@@ -1584,7 +1544,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleDeleteGuest(g.id)}
-                                  className="p-1.5 text-[#777982] hover:text-red-700"
+                                  className="p-1.5 text-[#6E5A58] hover:text-red-700"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </button>
@@ -1604,23 +1564,23 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
           {subTab === 'invitation' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               <form onSubmit={handlePublishInvitation} className="lg:col-span-5 festiva-card rounded-3xl p-5 space-y-4">
-                <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">Arma tu invitación</h3>
+                <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Arma tu invitación</h3>
                 <div>
-                  <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Estilo visual</label>
+                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Estilo visual</label>
                   <select
                     value={inviteTheme}
                     onChange={(e) => setInviteTheme(e.target.value as InviteTheme)}
                     className={festivaSelectClass}
                   >
-                    <option value="editorial">Editorial Blanco & Negro</option>
+                    <option value="editorial">Editorial Crema &amp; Manzana</option>
                     <option value="jardin">Jardín Botánico</option>
-                    <option value="nocturno">Negro & Magenta</option>
+                    <option value="nocturno">Manzana Carmín &amp; Hoja Verde</option>
                     <option value="clasico">Clásico Hacienda</option>
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Mensaje para tus invitados</label>
+                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Mensaje para tus invitados</label>
                   <textarea
                     rows={4}
                     maxLength={600}
@@ -1630,12 +1590,12 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                   />
                 </div>
 
-                <label className="flex items-center gap-2.5 text-sm text-[#0B0B0D]">
+                <label className="flex items-center gap-2.5 text-sm text-[#1F1112]">
                   <input
                     type="checkbox"
                     checked={rsvpEnabled}
                     onChange={(e) => setRsvpEnabled(e.target.checked)}
-                    className="h-4 w-4 accent-[#E50078]"
+                    className="h-4 w-4 accent-[#C81E2B]"
                   />
                   <span>Dejar que confirmen asistencia en línea</span>
                 </label>
@@ -1648,7 +1608,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                   Guardar y publicar invitación
                 </FestivaButton>
 
-                <div className="pt-3 border-t border-[#D9DADF] flex flex-wrap gap-2">
+                <div className="pt-3 border-t border-[#E5D7D3] flex flex-wrap gap-2">
                   <FestivaButton
                     type="button"
                     variant="secondary"
@@ -1679,21 +1639,21 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
 
               <div className="lg:col-span-7 space-y-5">
                 <FestivaCard padding="lg" className="flex flex-col sm:flex-row items-center gap-6">
-                  <div className="rounded-2xl border border-[#D9DADF] bg-white p-3 shrink-0">
-                    <QRCodeSVG value={inviteUrl} size={148} bgColor="#FFFFFF" fgColor="#0B0B0D" />
+                  <div className="rounded-2xl border border-[#E5D7D3] bg-white p-3 shrink-0">
+                    <QRCodeSVG value={inviteUrl} size={148} bgColor="#FFFFFF" fgColor="#1F1112" />
                   </div>
                   <div className="space-y-2 text-center sm:text-left">
-                    <p className="text-xs font-bold text-[#E50078]">Así se ve tu invitación</p>
-                    <h3 className="font-display text-2xl font-extrabold text-[#0B0B0D]">{selectedEvent.name}</h3>
-                    <p className="text-xs text-[#777982]">
+                    <p className="text-xs font-bold text-[#C81E2B]">Así se ve tu invitación</p>
+                    <h3 className="font-display text-2xl font-extrabold text-[#1F1112]">{selectedEvent.name}</h3>
+                    <p className="text-xs text-[#6E5A58]">
                       {formatDateEs(selectedEvent.date)} {selectedEvent.time ? `· ${selectedEvent.time} hrs` : ''} · {selectedEvent.location}
                     </p>
-                    <p className="text-xs text-[#777982] italic">"{inviteMessage}"</p>
+                    <p className="text-xs text-[#6E5A58] italic">"{inviteMessage}"</p>
                     <a
                       href={inviteUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-block pt-1 text-xs font-bold text-[#E50078] hover:underline"
+                      className="inline-block pt-1 text-xs font-bold text-[#C81E2B] hover:underline"
                     >
                       Ver como invitado →
                     </a>
@@ -1702,20 +1662,20 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
 
                 {/* Live RSVPs received from invitation link */}
                 <FestivaCard>
-                  <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">
+                  <h3 className="font-display text-lg font-extrabold text-[#1F1112]">
                     Quienes ya respondieron ({rsvps.length})
                   </h3>
                   {rsvps.length === 0 ? (
-                    <p className="mt-2 text-xs text-[#777982]">
+                    <p className="mt-2 text-xs text-[#6E5A58]">
                       Cuando compartas tu enlace por WhatsApp o QR, aquí irás viendo quién confirma.
                     </p>
                   ) : (
-                    <ul className="mt-3 divide-y divide-[#D9DADF]">
+                    <ul className="mt-3 divide-y divide-[#E5D7D3]">
                       {rsvps.map((r) => (
                         <li key={r.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
                           <div>
-                            <p className="font-bold text-[#0B0B0D]">{r.guestName}</p>
-                            <p className="text-[#777982]">
+                            <p className="font-bold text-[#1F1112]">{r.guestName}</p>
+                            <p className="text-[#6E5A58]">
                               {r.attending ? `Asiste (+${r.companions} acompañantes)` : 'No asiste'}
                               {r.message ? ` · "${r.message}"` : ''}
                             </p>
@@ -1751,8 +1711,8 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
               <FestivaCard>
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h3 className="text-sm font-bold text-[#0B0B0D]">Así va tu dinero</h3>
-                    <p className="text-xs text-[#777982] tabular-nums">
+                    <h3 className="text-sm font-bold text-[#1F1112]">Así va tu dinero</h3>
+                    <p className="text-xs text-[#6E5A58] tabular-nums">
                       Llevas usado el {budgetPct}% · Lo que tienes para gastar: {formatMXN(Math.max(0, selectedEvent.budget - totalCommitted))}
                     </p>
                   </div>
@@ -1767,9 +1727,9 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                     Imprimir cuentas
                   </FestivaButton>
                 </div>
-                <div className="mt-3 h-3 w-full overflow-hidden rounded-full bg-[#E8E9EE]">
+                <div className="mt-3 h-3 w-full overflow-hidden rounded-full bg-[#F2EAE7]">
                   <div
-                    className={`h-full transition-all ${totalCommitted > selectedEvent.budget ? 'bg-red-600' : 'bg-[#E50078]'}`}
+                    className={`h-full transition-all ${totalCommitted > selectedEvent.budget ? 'bg-red-600' : 'bg-[#C81E2B]'}`}
                     style={{ width: `${budgetPct}%` }}
                   />
                 </div>
@@ -1778,7 +1738,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <div className="no-print lg:col-span-4 space-y-5">
                   <form onSubmit={handleAddExpense} className="festiva-card rounded-3xl p-5 space-y-3">
-                    <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">Registrar gasto o contrato</h3>
+                    <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Registrar gasto o contrato</h3>
                     <input
                       type="text"
                       required
@@ -1809,7 +1769,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                     </div>
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
-                        <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Costo total (MXN)</label>
+                        <label className="block text-xs font-semibold text-[#1F1112] mb-1">Costo total (MXN)</label>
                         <input
                           type="number"
                           min={0}
@@ -1820,7 +1780,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Anticipo pagado</label>
+                        <label className="block text-xs font-semibold text-[#1F1112] mb-1">Anticipo pagado</label>
                         <input
                           type="number"
                           min={0}
@@ -1831,7 +1791,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                       </div>
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Fecha límite de liquidación</label>
+                      <label className="block text-xs font-semibold text-[#1F1112] mb-1">Fecha límite de liquidación</label>
                       <input
                         type="date"
                         value={expDueDate}
@@ -1847,10 +1807,10 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                   {/* Payment & Transfers Architecture */}
                   <form onSubmit={handleRegisterPayment} className="festiva-card rounded-3xl p-5 space-y-3">
                     <div className="flex items-center gap-2">
-                      <CreditCard className="h-4 w-4 text-[#E50078]" />
-                      <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">Registrar pago o anticipo</h3>
+                      <CreditCard className="h-4 w-4 text-[#C81E2B]" />
+                      <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Registrar pago o anticipo</h3>
                     </div>
-                    <p className="text-xs text-[#777982]">
+                    <p className="text-xs text-[#6E5A58]">
                       {cardGatewayReady
                         ? 'Ya puedes pagar con tarjeta en línea o anotar tus transferencias SPEI.'
                         : 'Los pagos con tarjeta en línea estarán disponibles cuando activemos el cobro con tarjeta; por ahora anota aquí tus transferencias o pagos en efectivo.'}
@@ -1915,14 +1875,14 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
 
                 <div className="lg:col-span-8 space-y-5">
                   <FestivaCard>
-                    <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">Desglose de gastos y adeudos</h3>
+                    <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Desglose de gastos y adeudos</h3>
                     {expenses.length === 0 ? (
-                      <p className="mt-3 text-xs text-[#777982]">Aún no hay gastos registrados.</p>
+                      <p className="mt-3 text-xs text-[#6E5A58]">Aún no hay gastos registrados.</p>
                     ) : (
                       <div className="mt-3 overflow-x-auto">
                         <table className="w-full text-left text-xs">
                           <thead>
-                            <tr className="border-b border-[#D9DADF] text-[#777982]">
+                            <tr className="border-b border-[#E5D7D3] text-[#6E5A58]">
                               <th className="py-2 pr-3 font-semibold">Concepto</th>
                               <th className="py-2 pr-3 font-semibold text-right">Total</th>
                               <th className="py-2 pr-3 font-semibold text-right">Pagado</th>
@@ -1931,19 +1891,19 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                               <th className="no-print py-2 text-right font-semibold">Acciones</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-[#D9DADF]">
+                          <tbody className="divide-y divide-[#E5D7D3]">
                             {expenses.map((ex) => {
                               const debt = Math.max(0, ex.totalAmount - ex.paidAmount);
                               return (
                                 <tr key={ex.id}>
                                   <td className="py-2.5 pr-3">
-                                    <p className="font-semibold text-[#0B0B0D]">{ex.concept}</p>
-                                    <p className="text-[11px] text-[#777982]">{ex.category} {ex.providerName ? `· ${ex.providerName}` : ''}</p>
+                                    <p className="font-semibold text-[#1F1112]">{ex.concept}</p>
+                                    <p className="text-[11px] text-[#6E5A58]">{ex.category} {ex.providerName ? `· ${ex.providerName}` : ''}</p>
                                   </td>
-                                  <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-[#0B0B0D]">{formatMXN(ex.totalAmount)}</td>
+                                  <td className="py-2.5 pr-3 text-right font-mono tabular-nums text-[#1F1112]">{formatMXN(ex.totalAmount)}</td>
                                   <td className="py-2.5 pr-3 text-right font-mono text-emerald-700 tabular-nums">{formatMXN(ex.paidAmount)}</td>
                                   <td className="py-2.5 pr-3 text-right font-mono text-amber-700 tabular-nums">{formatMXN(debt)}</td>
-                                  <td className="py-2.5 pr-3 text-[#0B0B0D]">
+                                  <td className="py-2.5 pr-3 text-[#1F1112]">
                                     {ex.status === 'paid' ? 'Liquidado' : ex.status === 'deposit_paid' ? 'Anticipo' : 'Pendiente'}
                                   </td>
                                   <td className="no-print py-2.5 text-right space-x-2">
@@ -1951,7 +1911,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => handleMarkExpensePaid(ex)}
-                                        className="text-[#E50078] font-bold hover:underline"
+                                        className="text-[#C81E2B] font-bold hover:underline"
                                       >
                                         Liquidar
                                       </button>
@@ -1959,7 +1919,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                                     <button
                                       type="button"
                                       onClick={() => handleDeleteExpense(ex.id)}
-                                      className="text-[#777982] hover:text-red-700"
+                                      className="text-[#6E5A58] hover:text-red-700"
                                     >
                                       Eliminar
                                     </button>
@@ -1974,22 +1934,22 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                   </FestivaCard>
 
                   <FestivaCard>
-                    <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">Historial de pagos ({transactions.length})</h3>
+                    <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Historial de pagos ({transactions.length})</h3>
                     {transactions.length === 0 ? (
-                      <p className="mt-2 text-xs text-[#777982]">Todavía no has anotado pagos o anticipos.</p>
+                      <p className="mt-2 text-xs text-[#6E5A58]">Todavía no has anotado pagos o anticipos.</p>
                     ) : (
-                      <ul className="mt-3 divide-y divide-[#D9DADF] text-xs">
+                      <ul className="mt-3 divide-y divide-[#E5D7D3] text-xs">
                         {transactions.map((t) => (
                           <li key={t.id} className="py-2.5 flex items-center justify-between gap-3">
                             <div>
-                              <p className="font-semibold text-[#0B0B0D]">
+                              <p className="font-semibold text-[#1F1112]">
                                 {t.providerName || 'Movimiento'} · {t.type === 'deposit' ? 'Anticipo' : t.type === 'final' ? 'Liquidación' : t.type === 'refund_request' ? 'Reembolso' : 'Abono'}
                               </p>
-                              <p className="text-[#777982]">
+                              <p className="text-[#6E5A58]">
                                 {t.method === 'bank_transfer' ? 'Transferencia SPEI' : 'Efectivo'} {t.reference ? `· Ref: ${t.reference}` : ''}
                               </p>
                             </div>
-                            <span className="font-mono font-bold text-[#0B0B0D] tabular-nums">{formatMXN(t.amount)}</span>
+                            <span className="font-mono font-bold text-[#1F1112] tabular-nums">{formatMXN(t.amount)}</span>
                           </li>
                         ))}
                       </ul>
@@ -2005,8 +1965,8 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
             <FestivaCard padding="lg" className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h3 className="font-display text-lg font-extrabold text-[#0B0B0D]">Proveedores de este evento</h3>
-                  <p className="text-xs text-[#777982]">Precios que pediste y servicios contratados</p>
+                  <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Proveedores de este evento</h3>
+                  <p className="text-xs text-[#6E5A58]">Precios que pediste y servicios contratados</p>
                 </div>
                 <FestivaButton type="button" variant="primary" size="sm" onClick={() => onNavigateMarketplace()}>
                   Encuentra todo para tu evento
@@ -2014,37 +1974,37 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
               </div>
 
               {eventQuotes.length === 0 ? (
-                <p className="text-sm text-[#777982]">
+                <p className="text-sm text-[#6E5A58]">
                   Todavía no has pedido precios para {selectedEvent.name}. Entra a Encuentra todo para tu evento y pide precios reales.
                 </p>
               ) : (
-                <div className="divide-y divide-[#D9DADF]">
+                <div className="divide-y divide-[#E5D7D3]">
                   {eventQuotes.map((q) => {
                     const linkedContract = contracts.find((c) => c.quoteId === q.id);
                     return (
                       <div key={q.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
                         <div>
-                          <p className="text-sm font-bold text-[#0B0B0D]">{q.providerName}</p>
-                          <p className="text-xs text-[#777982]">
-                            {q.serviceCategory || 'Servicio'} · Estado: <strong className="text-[#0B0B0D]">{q.status}</strong>
+                          <p className="text-sm font-bold text-[#1F1112]">{q.providerName}</p>
+                          <p className="text-xs text-[#6E5A58]">
+                            {q.serviceCategory || 'Servicio'} · Estado: <strong className="text-[#1F1112]">{q.status}</strong>
                             {linkedContract ? ` · Contrato ${linkedContract.folio} (${CONTRACT_STATUS_LABELS[linkedContract.status]})` : ''}
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2.5">
                           {typeof q.proposedAmount === 'number' && (
-                            <span className="font-mono text-sm font-bold text-[#E50078] tabular-nums">
+                            <span className="font-mono text-sm font-bold text-[#C81E2B] tabular-nums">
                               {formatMXN(q.proposedAmount)}
                             </span>
                           )}
-                          {(linkedContract || q.status === 'hired') && onOpenContracts && (
+                          {linkedContract && onOpenContracts && (
                             <FestivaButton
                               type="button"
-                              variant="dark"
+                              variant="secondary"
                               size="sm"
-                              onClick={() => onOpenContracts(linkedContract?.id)}
+                              onClick={() => onOpenContracts(linkedContract.id)}
                             >
-                              <FileCheck2 className="h-3.5 w-3.5 text-[#E50078]" />
-                              {linkedContract ? 'Ver contrato' : 'Contratos PDF'}
+                              <FileCheck2 className="h-3.5 w-3.5 text-[#2E7D32]" />
+                              Ver contrato
                             </FestivaButton>
                           )}
                         </div>
@@ -2061,11 +2021,11 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
       {/* CREATE / EDIT EVENT MODAL */}
       {showEventModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-3xl border border-[#D9DADF] bg-white p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
-            <h2 className="font-display text-2xl font-extrabold text-[#0B0B0D]">
+          <div className="w-full max-w-lg rounded-3xl border border-[#E5D7D3] bg-white p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
+            <h2 className="font-display text-2xl font-extrabold text-[#1F1112]">
               {editingEvent ? 'Editar mi plan' : '¿Qué vamos a celebrar?'}
             </h2>
-            <p className="mt-1 text-xs text-[#777982]">
+            <p className="mt-1 text-xs text-[#6E5A58]">
               Cuéntanos lo básico de tu evento y lo que quieres gastar en MXN.
             </p>
             {formError && (
@@ -2093,7 +2053,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
             )}
             <form onSubmit={handleSaveEvent} className="mt-4 space-y-3.5">
               <div>
-                <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Nombre del evento</label>
+                <label className="block text-xs font-semibold text-[#1F1112] mb-1">Nombre del evento</label>
                 <input
                   type="text"
                   required
@@ -2107,7 +2067,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Categoría</label>
+                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Categoría</label>
                   <select
                     value={evCategory}
                     onChange={(e) => setEvCategory(e.target.value)}
@@ -2119,7 +2079,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Estado</label>
+                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Estado</label>
                   <select
                     value={evStatus}
                     onChange={(e) => setEvStatus(e.target.value as EventStatus)}
@@ -2136,7 +2096,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Fecha</label>
+                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Fecha</label>
                   <input
                     type="date"
                     required
@@ -2146,7 +2106,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Hora</label>
+                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Hora</label>
                   <input
                     type="time"
                     value={evTime}
@@ -2158,7 +2118,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Ubicación / Salón</label>
+                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Ubicación / Salón</label>
                   <input
                     type="text"
                     required
@@ -2170,20 +2130,19 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Ciudad</label>
+                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Zona de operación</label>
                   <input
                     type="text"
-                    maxLength={80}
-                    value={evCity}
-                    onChange={(e) => setEvCity(e.target.value)}
-                    className={festivaInputClass}
+                    readOnly
+                    value="Acámbaro, Guanajuato"
+                    className={`${festivaInputClass} bg-[#FAF7F5] font-semibold text-[#2E7D32] cursor-default`}
                   />
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Invitados estimados</label>
+                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Invitados estimados</label>
                   <input
                     type="number"
                     min={1}
@@ -2195,7 +2154,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Presupuesto (MXN)</label>
+                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Presupuesto (MXN)</label>
                   <input
                     type="number"
                     min={0}
@@ -2208,25 +2167,41 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Imagen de portada</label>
-                <div className="grid grid-cols-5 gap-2">
-                  {CURATED_COVERS.map((cov) => (
-                    <button
-                      key={cov.id}
-                      type="button"
-                      onClick={() => setEvCover(cov.url)}
-                      className={`overflow-hidden rounded-xl border-2 h-12 ${
-                        evCover === cov.url ? 'border-[#E50078]' : 'border-transparent'
-                      }`}
-                    >
-                      <img src={cov.url} alt={cov.label} referrerPolicy="no-referrer" className="h-full w-full object-cover" />
-                    </button>
-                  ))}
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold text-[#1F1112]">Imagen de portada</label>
+                  <label className="inline-flex items-center gap-1.5 text-xs font-bold text-[#C81E2B] cursor-pointer hover:underline">
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>{uploadingCover ? 'Subiendo imagen...' : 'Subir mi propia foto'}</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) handleUploadCoverFile(file, editingEvent?.id);
+                      }}
+                    />
+                  </label>
                 </div>
+                {evCover ? (
+                  <div className="relative mb-2 h-28 overflow-hidden rounded-2xl border border-[#E5D7D3]">
+                    <img src={evCover} alt="Vista previa de portada" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setEvCover('')}
+                      className="absolute bottom-2 right-2 rounded-lg bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs hover:bg-black/80"
+                    >
+                      Quitar foto
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-[11px] text-[#6E5A58]">No has asignado una foto aún (opcional).</p>
+                )}
               </div>
 
+
               <div>
-                <label className="block text-xs font-semibold text-[#0B0B0D] mb-1">Descripción o notas</label>
+                <label className="block text-xs font-semibold text-[#1F1112] mb-1">Descripción o notas</label>
                 <textarea
                   rows={2}
                   maxLength={1500}

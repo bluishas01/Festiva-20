@@ -3,6 +3,7 @@ import { doc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { Sparkles, Send, CheckCircle2, ListPlus, Wand2, AlertCircle } from 'lucide-react';
 import { db, getAuthHeaders, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
+import { AppleMiniPair } from './AppleIllustrations';
 import {
   formatMXN,
   getCategoryName,
@@ -259,22 +260,22 @@ export const FestivaIA: React.FC<FestivaIAProps> = ({ events, providers, selecte
       )}
 
       {appliedMsg && (
-        <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs text-emerald-900">
-          <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
+        <div className="flex items-center gap-2 rounded-xl border border-[#B9DFBC] bg-[#EDF7EE] p-4 text-xs text-[#1B5E20]">
+          <CheckCircle2 className="h-4 w-4 text-[#2E7D32] shrink-0" />
           <span>{appliedMsg}</span>
         </div>
       )}
 
       {/* Structured Plan Output */}
       {plan && (
-        <FestivaCard padding="lg" className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D9DADF] pb-4">
+        <FestivaCard padding="lg" className="space-y-5 border-t-4 border-t-[#2E7D32]">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5D7D3] pb-4">
             <div>
-              <h2 className="font-display text-xl font-extrabold text-[#0B0B0D]">Ideas para {activeEvent?.name}</h2>
-              <p className="mt-1 text-xs text-[#777982]">{plan.summary}</p>
+              <h2 className="font-display text-xl font-extrabold text-[#1F1112]">Ideas para {activeEvent?.name}</h2>
+              <p className="mt-1 text-xs text-[#6E5A58]">{plan.summary}</p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <FestivaButton variant="dark" size="sm" onClick={handleApplyTasksToEvent}>
+              <FestivaButton variant="leaf" size="sm" onClick={handleApplyTasksToEvent}>
                 <ListPlus className="h-3.5 w-3.5" />
                 Pasar tareas a mi plan
               </FestivaButton>
@@ -285,32 +286,32 @@ export const FestivaIA: React.FC<FestivaIAProps> = ({ events, providers, selecte
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div className="rounded-xl border border-[#D9DADF] bg-[#F2F3F6] p-4 space-y-2 text-xs">
-              <h3 className="font-bold text-[#0B0B0D]">Cálculo de alimentos y bebidas</h3>
-              <p className="tabular-nums text-[#0B0B0D]">Platillos principales: <strong>{plan.cateringEstimate.mainCoursePortions}</strong></p>
-              <p className="tabular-nums text-[#0B0B0D]">Bebidas totales: <strong>{plan.cateringEstimate.drinksLiters} litros</strong></p>
-              <p className="tabular-nums text-[#0B0B0D]">Hielo estimado: <strong>{plan.cateringEstimate.iceKg} kg</strong></p>
-              <p className="tabular-nums text-[#0B0B0D]">Porciones de pastel: <strong>{plan.cateringEstimate.cakeServings}</strong></p>
-              <p className="text-[#777982] pt-1">{plan.cateringEstimate.notes}</p>
+            <div className="rounded-xl border border-[#E5D7D3] bg-[#FAF7F5] p-4 space-y-2 text-xs">
+              <h3 className="font-bold text-[#1F1112]">Cálculo de alimentos y bebidas</h3>
+              <p className="tabular-nums text-[#1F1112]">Platillos principales: <strong>{plan.cateringEstimate.mainCoursePortions}</strong></p>
+              <p className="tabular-nums text-[#1F1112]">Bebidas totales: <strong>{plan.cateringEstimate.drinksLiters} litros</strong></p>
+              <p className="tabular-nums text-[#1F1112]">Hielo estimado: <strong>{plan.cateringEstimate.iceKg} kg</strong></p>
+              <p className="tabular-nums text-[#1F1112]">Porciones de pastel: <strong>{plan.cateringEstimate.cakeServings}</strong></p>
+              <p className="text-[#6E5A58] pt-1">{plan.cateringEstimate.notes}</p>
             </div>
 
-            <div className="rounded-xl border border-[#D9DADF] bg-[#F2F3F6] p-4 space-y-2 text-xs">
-              <h3 className="font-bold text-[#0B0B0D]">Concepto decorativo e invitación</h3>
-              <p className="text-[#777982]">{plan.decorConcept}</p>
-              <p className="pt-2 italic text-[#0B0B0D]">"{plan.invitationCopy}"</p>
+            <div className="rounded-xl border border-[#E5D7D3] bg-[#FAF7F5] p-4 space-y-2 text-xs">
+              <h3 className="font-bold text-[#1F1112]">Concepto decorativo e invitación</h3>
+              <p className="text-[#6E5A58]">{plan.decorConcept}</p>
+              <p className="pt-2 italic text-[#1F1112]">"{plan.invitationCopy}"</p>
             </div>
           </div>
 
           <div>
-            <h3 className="text-sm font-bold text-[#0B0B0D]">Distribución sugerida de presupuesto</h3>
+            <h3 className="text-sm font-bold text-[#1F1112]">Distribución sugerida de presupuesto</h3>
             <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {plan.budgetBreakdown.map((b, idx) => (
-                <div key={idx} className="rounded-xl border border-[#D9DADF] bg-white p-3.5 text-xs">
-                  <div className="flex items-center justify-between font-bold text-[#0B0B0D]">
+                <div key={idx} className="rounded-xl border border-[#E5D7D3] bg-white p-3.5 text-xs">
+                  <div className="flex items-center justify-between font-bold text-[#1F1112]">
                     <span>{b.category}</span>
-                    <span className="font-mono text-[#E50078] tabular-nums">{formatMXN(b.suggestedAmount)}</span>
+                    <span className="font-mono text-[#C81E2B] tabular-nums">{formatMXN(b.suggestedAmount)}</span>
                   </div>
-                  <p className="mt-1 text-[#777982]">Tip ahorro: {b.economyTip}</p>
+                  <p className="mt-1 text-[#6E5A58]">Tip ahorro: {b.economyTip}</p>
                 </div>
               ))}
             </div>
@@ -321,32 +322,36 @@ export const FestivaIA: React.FC<FestivaIAProps> = ({ events, providers, selecte
       {/* Conversational Assistant */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <aside className="lg:col-span-4 space-y-3">
-          <FestivaCard className="space-y-3">
-            <h2 className="text-sm font-bold text-[#0B0B0D] flex items-center gap-2">
-              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#FDF0F6] text-[#E50078]">
-                <Sparkles className="h-3.5 w-3.5" />
-              </span>
-              Consultas rápidas
-            </h2>
+          <FestivaCard className="space-y-3 border-t-4 border-t-[#2E7D32]">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-bold text-[#1F1112] flex items-center gap-2">
+                <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#EDF7EE] text-[#2E7D32]">
+                  <Sparkles className="h-3.5 w-3.5" />
+                </span>
+                Consultas rápidas
+              </h2>
+              <AppleMiniPair className="h-8 w-11 shrink-0" />
+            </div>
             <div className="space-y-2">
               {QUICK_PROMPTS.map((q) => (
                 <button
                   key={q}
                   type="button"
                   onClick={() => sendChatMessage(q)}
-                  className="w-full text-left rounded-xl border border-[#D9DADF] bg-[#F2F3F6]/70 px-3.5 py-2.5 text-xs font-medium text-[#0B0B0D] hover:border-[#E50078]/50 hover:bg-[#FDF0F6] transition-colors"
+                  className="w-full text-left rounded-xl border border-[#E5D7D3] bg-[#FAF7F5] px-3.5 py-2.5 text-xs font-medium text-[#1F1112] hover:border-[#C81E2B]/50 hover:bg-[#FDF1F2] transition-colors"
                 >
                   {q}
                 </button>
               ))}
             </div>
-            <p className="pt-1 text-[11px] text-[#777982]">
+            <p className="pt-1 text-[11px] text-[#6E5A58]">
               Proveedores reales disponibles para recomendarte: {realProvidersSummary.length}.
             </p>
           </FestivaCard>
         </aside>
 
-        <FestivaCard padding="none" className="lg:col-span-8 flex flex-col h-[540px]">
+        <FestivaCard padding="none" className="lg:col-span-8 flex flex-col h-[540px] overflow-hidden">
+          <div className="h-1.5 w-full festiva-leaf-ribbon shrink-0" aria-hidden="true" />
           <div className="flex-1 overflow-y-auto p-5 space-y-4">
             {messages.map((m, idx) => (
               <div
@@ -356,8 +361,8 @@ export const FestivaIA: React.FC<FestivaIAProps> = ({ events, providers, selecte
                 <div
                   className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
                     m.role === 'user'
-                      ? 'bg-[#0B0B0D] text-white'
-                      : 'border border-[#D9DADF] bg-[#F2F3F6] text-[#0B0B0D]'
+                      ? 'bg-[#C81E2B] text-white shadow-xs'
+                      : 'border border-[#E5D7D3] bg-[#FAF7F5] text-[#1F1112]'
                   }`}
                 >
                   {m.text}
@@ -365,7 +370,7 @@ export const FestivaIA: React.FC<FestivaIAProps> = ({ events, providers, selecte
               </div>
             ))}
             {loadingChat && (
-              <div className="text-xs font-medium text-[#777982]">Tu asistente FESTIVA está pensando...</div>
+              <div className="text-xs font-medium text-[#2E7D32]">Tu asistente FESTIVA está pensando...</div>
             )}
           </div>
 
@@ -374,7 +379,7 @@ export const FestivaIA: React.FC<FestivaIAProps> = ({ events, providers, selecte
               e.preventDefault();
               sendChatMessage(input);
             }}
-            className="border-t border-[#D9DADF] p-3 flex items-center gap-2"
+            className="border-t border-[#E5D7D3] bg-[#FAF7F5]/60 p-3 flex items-center gap-2"
           >
             <input
               type="text"

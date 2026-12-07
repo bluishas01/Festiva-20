@@ -364,6 +364,7 @@ export interface AppNotification {
   read: boolean;
   linkTab?: string;
   contractId?: string;
+  quoteId?: string;
   createdAt?: unknown;
 }
 
@@ -549,187 +550,19 @@ export interface AdminLogEntry {
   createdAt?: unknown;
 }
 
-// Clearly labeled illustrative demonstration entries (NOT real businesses or fabricated reviews)
-export const DEMO_PROVIDERS: ProviderProfile[] = [
-  {
-    id: 'demo-hacienda-piedra',
-    ownerId: 'demo',
-    businessName: 'Ejemplo: Quinta de Piedra (Demostración)',
-    categoryId: 'salones-jardines',
-    description:
-      'Ejemplo para mostrar cómo se ve un jardín en Acámbaro con espacio para 280 personas, arcos de cantera y pista techada.',
-    city: 'Acámbaro',
-    state: 'Guanajuato',
-    addressArea: 'Zona Centro / Salida a Tarandacuao (Ejemplo)',
-    priceFrom: 22000,
-    currency: 'MXN',
-    coverImage: '/src/assets/images/festiva_salon_hacienda_1795774237978.jpg',
-    services: ['Jardín por 8 horas', 'Estacionamiento privado', 'Planta de luz', 'Área para anfitriones'],
-    packages: [
-      {
-        name: 'Paquete Jardín Base (Ejemplo)',
-        price: 22000,
-        description: 'Espacio hasta para 150 invitados',
-        includes: 'Jardín, luz básica y limpieza',
-      },
-      {
-        name: 'Paquete Hacienda Completo (Ejemplo)',
-        price: 38500,
-        description: 'Espacio hasta para 280 invitados con carpa',
-        includes: 'Jardín, carpa, mobiliario y apoyo en entrada',
-      },
-    ],
-    blockedDates: [],
-    availabilityNotes: 'Ejemplo · Cuando un negocio real se sume, aquí verás sus fechas libres.',
-    approvalStatus: 'approved',
-    isFeatured: false,
-    isDemo: true,
-    ratingAvg: 0,
-    reviewCount: 0,
-  },
-  {
-    id: 'demo-banquetes-bajio',
-    ownerId: 'demo',
-    businessName: 'Ejemplo: Mesa & Sabor del Bajío (Demostración)',
-    categoryId: 'banquetes-catering',
-    description:
-      'Ejemplo de menú a 3 tiempos, taquizas y servicio de meseros en Guanajuato.',
-    city: 'Acámbaro',
-    state: 'Guanajuato',
-    addressArea: 'Acámbaro y región Bajío (Ejemplo)',
-    priceFrom: 340,
-    currency: 'MXN',
-    coverImage: '/src/assets/images/festiva_banquet_table_1795774238632.jpg',
-    services: ['Menú 3 tiempos', 'Loza y cristalería', 'Prueba de menú', 'Opciones vegetarianas'],
-    packages: [
-      {
-        name: 'Menú Clásico por persona (Ejemplo)',
-        price: 340,
-        description: 'Entrada, plato fuerte y postre',
-        includes: 'Loza, cubiertos, servilleta de tela y pan',
-      },
-      {
-        name: 'Banquete Gala con Meseros (Ejemplo)',
-        price: 520,
-        description: 'Menú completo a 3 tiempos con meseros',
-        includes: 'Menú, cristalería, hielo y 1 mesero por cada 15 personas',
-      },
-    ],
-    blockedDates: [],
-    availabilityNotes: 'Ejemplo ilustrativo.',
-    approvalStatus: 'approved',
-    isFeatured: false,
-    isDemo: true,
-    ratingAvg: 0,
-    reviewCount: 0,
-  },
-  {
-    id: 'demo-audio-luz',
-    ownerId: 'demo',
-    businessName: 'Ejemplo: Acústica & Luz Nocturna (Demostración)',
-    categoryId: 'iluminacion-sonido',
-    description:
-      'Ejemplo de audio profesional, iluminación cálida y música en vivo para tu fiesta.',
-    city: 'Celaya',
-    state: 'Guanajuato',
-    addressArea: 'Todo Guanajuato (Ejemplo)',
-    priceFrom: 9500,
-    currency: 'MXN',
-    coverImage: '/src/assets/images/festiva_music_lights_1795774239407.jpg',
-    services: ['Audio profesional', 'Luz ambiental cálida', 'DJ 6 horas', 'Micrófonos inalámbricos'],
-    packages: [
-      {
-        name: 'Audio & Cabina DJ (Ejemplo)',
-        price: 9500,
-        description: '6 horas seguidas de música y audio',
-        includes: 'Cabina, 2 torres de audio e iluminación cálida',
-      },
-    ],
-    blockedDates: [],
-    availabilityNotes: 'Ejemplo ilustrativo.',
-    approvalStatus: 'approved',
-    isFeatured: false,
-    isDemo: true,
-    ratingAvg: 0,
-    reviewCount: 0,
-  },
-  {
-    id: 'demo-reposteria-floral',
-    ownerId: 'demo',
-    businessName: 'Ejemplo: Taller Botánico & Pastelería (Demostración)',
-    categoryId: 'pasteles-reposteria',
-    description:
-      'Ejemplo de pasteles de diseño y mesas de postres con flores naturales.',
-    city: 'Acámbaro',
-    state: 'Guanajuato',
-    addressArea: 'Acámbaro, Gto. (Ejemplo)',
-    priceFrom: 3800,
-    currency: 'MXN',
-    coverImage: '/src/assets/images/festiva_cake_floral_1795774239135.jpg',
-    services: ['Pasteles de 2 y 3 pisos', 'Mesa de postres', 'Flores naturales'],
-    packages: [
-      {
-        name: 'Pastel 80 Porciones (Ejemplo)',
-        price: 3800,
-        description: 'Pastel en buttercream con flores naturales',
-        includes: 'Entrega y montaje en el salón dentro de Acámbaro',
-      },
-    ],
-    blockedDates: [],
-    availabilityNotes: 'Ejemplo ilustrativo.',
-    approvalStatus: 'approved',
-    isFeatured: false,
-    isDemo: true,
-    ratingAvg: 0,
-    reviewCount: 0,
-  },
-];
+export const OPERATING_ZONE = {
+  city: 'Acámbaro',
+  state: 'Guanajuato',
+  label: 'Acámbaro, Guanajuato',
+} as const;
 
-// Clearly labeled illustrative demonstration events & budget data (FASE 1 preview only, NOT persisted)
+export const DEMO_PROVIDERS: ProviderProfile[] = [];
+
 export interface DemoEventItem extends FestivaEvent {
   isDemo: true;
 }
 
-export const DEMO_DASHBOARD_EVENTS: DemoEventItem[] = [
-  {
-    id: 'demo-ev-boda-acambaro',
-    ownerId: 'demo',
-    name: 'Ejemplo: Boda Sofía y Mateo (Demostración)',
-    category: 'Bodas',
-    date: '2026-10-24',
-    time: '17:30',
-    location: 'Quinta de Piedra, Zona Centro',
-    city: 'Acámbaro',
-    estimatedGuests: 180,
-    budget: 145000,
-    description: 'Plan de ejemplo para ver cómo se organiza tu presupuesto, invitados y calendario.',
-    coverImage: '/src/assets/images/festiva_salon_hacienda_1795774237978.jpg',
-    status: 'planning',
-    inviteTheme: 'editorial',
-    inviteMessage: 'Ejemplo de invitación digital FESTIVA.',
-    rsvpEnabled: true,
-    isDemo: true,
-  },
-  {
-    id: 'demo-ev-xv-celaya',
-    ownerId: 'demo',
-    name: 'Ejemplo: XV Años Valeria (Demostración)',
-    category: 'XV años',
-    date: '2026-11-14',
-    time: '19:00',
-    location: 'Jardín Las Fuentes, Salida a Tarandacuao',
-    city: 'Acámbaro',
-    estimatedGuests: 140,
-    budget: 92000,
-    description: 'Ejemplo para ver anticipos, mesas e invitaciones QR.',
-    coverImage: '/src/assets/images/festiva_hero_garden_1795774237814.jpg',
-    status: 'confirmed',
-    inviteTheme: 'jardin',
-    inviteMessage: 'Ejemplo de invitación digital FESTIVA.',
-    rsvpEnabled: true,
-    isDemo: true,
-  },
-];
+export const DEMO_DASHBOARD_EVENTS: DemoEventItem[] = [];
 
 export const DEMO_BUDGET_ITEMS: Array<{
   id: string;
@@ -739,41 +572,13 @@ export const DEMO_BUDGET_ITEMS: Array<{
   totalAmount: number;
   paidAmount: number;
   statusLabel: string;
-}> = [
-  {
-    id: 'demo-exp-1',
-    concept: 'Renta de jardín y carpa (Ejemplo)',
-    category: 'Salones y jardines',
-    providerName: 'Quinta de Piedra (Demo)',
-    totalAmount: 38500,
-    paidAmount: 15000,
-    statusLabel: 'Anticipo (Demo)',
-  },
-  {
-    id: 'demo-exp-2',
-    concept: 'Banquete 3 tiempos x 180 personas (Ejemplo)',
-    category: 'Banquetes y catering',
-    providerName: 'Mesa & Sabor del Bajío (Demo)',
-    totalAmount: 61200,
-    paidAmount: 20000,
-    statusLabel: 'Anticipo (Demo)',
-  },
-  {
-    id: 'demo-exp-3',
-    concept: 'Audio, DJ e iluminación cálida (Ejemplo)',
-    category: 'Iluminación y sonido',
-    providerName: 'Acústica & Luz Nocturna (Demo)',
-    totalAmount: 9500,
-    paidAmount: 9500,
-    statusLabel: 'Pagado (Demo)',
-  },
-];
+}> = [];
 
 export const DEMO_DASHBOARD_METRICS = {
-  totalBudget: 237000,
-  registeredExpenses: 44500,
-  pendingQuotes: 3,
-  hiredProviders: 2,
+  totalBudget: 0,
+  registeredExpenses: 0,
+  pendingQuotes: 0,
+  hiredProviders: 0,
 };
 
 export function formatMXN(value: number): string {
