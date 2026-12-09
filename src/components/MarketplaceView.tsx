@@ -174,6 +174,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
   // Report state
   const [showReportForm, setShowReportForm] = useState(false);
   const [reportReason, setReportReason] = useState('');
+  const [sendingReport, setSendingReport] = useState(false);
   const [reportFeedback, setReportFeedback] = useState<string | null>(null);
   const [reportError, setReportError] = useState<string | null>(null);
 
@@ -474,7 +475,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
   }
 
   async function handleQuickCreateEvent() {
-    if (!user || !quickEvDate) return;
+    if (!user || !quickEvDate || creatingQuickEv) return;
     if (quickEvName.trim().length < 2) {
       setQuoteFeedback('Escribe al menos 2 caracteres para el nombre de tu fiesta.');
       return;
@@ -529,8 +530,13 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     directAmount?: number;
     directDetails?: string;
   }) {
+    if (sendingQuote) return;
     if (!user) {
       onOpenAuth();
+      return;
+    }
+    if (providerOwnerId === user.uid) {
+      setQuoteFeedback('No puedes solicitar cotización o contratar tu propio negocio.');
       return;
     }
     if (isDemoProvider) {
@@ -721,7 +727,11 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
 
   async function handleSubmitReview(e: React.FormEvent) {
     e.preventDefault();
-    if (!user || !activeProvider || activeProvider.isDemo || reviewComment.trim().length < 3) return;
+    if (!user || !activeProvider || activeProvider.isDemo || sendingReview || reviewComment.trim().length < 3) return;
+    if (activeProvider.ownerId === user.uid) {
+      setReviewError('No puedes publicar una reseña sobre tu propio negocio.');
+      return;
+    }
     setSendingReview(true);
     setReviewError(null);
     const reviewId = `rev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -745,7 +755,8 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
 
   async function handleSubmitReport(e: React.FormEvent) {
     e.preventDefault();
-    if (!user || !activeProvider || reportReason.trim().length < 4) return;
+    if (!user || !activeProvider || sendingReport || reportReason.trim().length < 4) return;
+    setSendingReport(true);
     setReportError(null);
     const reportId = `rep_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     try {
@@ -763,6 +774,8 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
       setReportFeedback('Gracias, ya recibimos tu reporte y lo vamos a revisar.');
     } catch {
       setReportError('No pudimos enviar el reporte. Intenta nuevamente.');
+    } finally {
+      setSendingReport(false);
     }
   }
 
@@ -1463,9 +1476,10 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                   />
                   <button
                     type="submit"
-                    className="rounded-xl bg-red-700 px-4 py-2 text-xs font-semibold text-white"
+                    disabled={sendingReport}
+                    className="rounded-xl bg-red-700 px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
                   >
-                    Enviar reporte
+                    {sendingReport ? 'Enviando reporte...' : 'Enviar reporte'}
                   </button>
                 </form>
               )}

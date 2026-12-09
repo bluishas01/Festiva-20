@@ -214,6 +214,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
   const [listingStatus, setListingStatus] = useState<ListingStatus>('published');
 
   const [listingBusy, setListingBusy] = useState(false);
+  const [busyListingActionId, setBusyListingActionId] = useState<string | null>(null);
   const [uploadingImages, setUploadingImages] = useState(false);
   const [listingFeedback, setListingFeedback] = useState<string | null>(null);
   const [listingError, setListingError] = useState<string | null>(null);
@@ -601,7 +602,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
 
   async function handleSaveListing(e: React.FormEvent) {
     e.preventDefault();
-    if (!user) return;
+    if (!user || listingBusy) return;
     setListingError(null);
     setListingFeedback(null);
 
@@ -730,7 +731,8 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
   }
 
   async function handleQuickStatusChange(item: ProviderListing, nextStatus: ListingStatus) {
-    if (!myProvider) return;
+    if (!myProvider || busyListingActionId === item.id) return;
+    setBusyListingActionId(item.id);
     setListingError(null);
     setListingFeedback(null);
     try {
@@ -744,10 +746,14 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
       );
     } catch (err) {
       setListingError(err instanceof Error ? err.message : 'No pudimos actualizar el estado.');
+    } finally {
+      setBusyListingActionId(null);
     }
   }
 
   async function handleConfirmDeleteListing(item: ProviderListing) {
+    if (busyListingActionId === item.id) return;
+    setBusyListingActionId(item.id);
     setListingError(null);
     setListingFeedback(null);
     try {
@@ -759,11 +765,13 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
       setListingFeedback(`Eliminamos "${item.title}" de tu catálogo.`);
     } catch (err) {
       setListingError(err instanceof Error ? err.message : 'No pudimos eliminar la publicación.');
+    } finally {
+      setBusyListingActionId(null);
     }
   }
 
   async function handleImportLegacyPhoto(ph: ProviderPhoto) {
-    if (!myProvider || !user) return;
+    if (!myProvider || !user || listingBusy) return;
     setListingError(null);
     setListingFeedback(null);
     setListingBusy(true);
@@ -869,7 +877,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
 
   async function handleSaveProvider(e: React.FormEvent) {
     e.preventDefault();
-    if (!user) return;
+    if (!user || saving) return;
     setFormError(null);
     setSaveMsg(null);
 
@@ -1028,7 +1036,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
 
   async function handleSendQuoteReply(e: React.FormEvent) {
     e.preventDefault();
-    if (!replyQuoteId || proposedAmount <= 0) return;
+    if (!replyQuoteId || proposedAmount <= 0 || sendingReply) return;
     setSendingReply(true);
     setQuoteReplyError(null);
     try {
@@ -1706,6 +1714,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {myListings.map((item) => {
                 const isConfirmingDelete = confirmDeleteListingId === item.id;
+                const isRowBusy = busyListingActionId === item.id;
                 const statusLabel = LISTING_STATUS_LABELS[item.status];
                 const awaitingProviderApproval = item.status === 'published' && !item.providerApproved;
                 return (
@@ -1775,6 +1784,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                             type="button"
                             variant="secondary"
                             size="sm"
+                            disabled={isRowBusy}
                             onClick={() => startEditListing(item)}
                           >
                             <Pencil className="h-3.5 w-3.5 text-[#C81E2B]" />
@@ -1787,10 +1797,11 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                             type="button"
                             variant="ghost"
                             size="sm"
+                            disabled={isRowBusy}
                             onClick={() => handleQuickStatusChange(item, 'paused')}
                           >
                             <PauseCircle className="h-3.5 w-3.5" />
-                            <span>Pausar</span>
+                            <span>{isRowBusy ? 'Pausando...' : 'Pausar'}</span>
                           </FestivaButton>
                         )}
 
@@ -1799,7 +1810,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                             type="button"
                             variant="ghost"
                             size="sm"
-                            disabled={!providerCanPublishDirectly && item.status === 'pending'}
+                            disabled={isRowBusy || (!providerCanPublishDirectly && item.status === 'pending')}
                             onClick={() =>
                               handleQuickStatusChange(
                                 item,
@@ -1809,11 +1820,13 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                           >
                             <PlayCircle className="h-3.5 w-3.5 text-emerald-700" />
                             <span>
-                              {providerCanPublishDirectly
-                                ? item.status === 'paused'
-                                  ? 'Reactivar'
-                                  : 'Publicar'
-                                : 'Enviar a revisión'}
+                              {isRowBusy
+                                ? 'Actualizando...'
+                                : providerCanPublishDirectly
+                                  ? item.status === 'paused'
+                                    ? 'Reactivar'
+                                    : 'Publicar'
+                                  : 'Enviar a revisión'}
                             </span>
                           </FestivaButton>
                         )}
@@ -1825,14 +1838,16 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                             type="button"
                             variant="danger"
                             size="sm"
+                            disabled={isRowBusy}
                             onClick={() => handleConfirmDeleteListing(item)}
                           >
-                            <span>Confirmar</span>
+                            <span>{isRowBusy ? 'Eliminando...' : 'Confirmar'}</span>
                           </FestivaButton>
                           <FestivaButton
                             type="button"
                             variant="ghost"
                             size="sm"
+                            disabled={isRowBusy}
                             onClick={() => setConfirmDeleteListingId(null)}
                           >
                             <span>No</span>
@@ -1841,9 +1856,10 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                       ) : (
                         <button
                           type="button"
+                          disabled={isRowBusy}
                           onClick={() => setConfirmDeleteListingId(item.id)}
                           aria-label={`Eliminar ${item.title}`}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-[#6E5A58] hover:bg-red-50 hover:text-red-700 transition-colors"
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-xl px-2.5 text-xs font-semibold text-[#6E5A58] hover:bg-red-50 hover:text-red-700 disabled:opacity-50 transition-colors"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                           <span>Eliminar</span>
@@ -2111,7 +2127,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                           size="sm"
                           disabled={generatingForQuoteId === q.id || !user}
                           onClick={async () => {
-                            if (!user) return;
+                            if (!user || generatingForQuoteId === q.id) return;
                             setGeneratingForQuoteId(q.id);
                             setContractActionError(null);
                             try {

@@ -70,9 +70,11 @@ function FestivaShell() {
   });
 
   const [activeTab, setActiveTabState] = useState<AppTab>(() => {
+    const path = window.location.pathname.toLowerCase();
+    if (path === '/admin') return 'admin';
     const params = new URLSearchParams(window.location.search);
     if (params.get('contrato')) return 'contracts';
-    if (params.get('mp_return') || params.get('paymentId') || window.location.pathname.startsWith('/organizador')) {
+    if (params.get('mp_return') || params.get('paymentId') || path.startsWith('/organizador')) {
       return 'budget';
     }
     return parseTabFromHash(window.location.hash) || 'dashboard';
@@ -162,11 +164,14 @@ function FestivaShell() {
     setMobileNotifOpen(false);
     setDesktopNotifOpen(false);
     if (tab === 'admin') {
-      window.history.replaceState(null, '', '/admin');
+      if (window.location.pathname.toLowerCase() !== '/admin' || window.location.search || window.location.hash) {
+        window.history.replaceState(null, '', '/admin');
+      }
     } else {
-      const targetHash = TAB_HASH_MAP[tab];
-      if (targetHash && window.location.hash !== targetHash) {
-        window.history.replaceState(null, '', targetHash);
+      const targetHash = TAB_HASH_MAP[tab] || '#inicio';
+      const targetUrl = `/${targetHash}`;
+      if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== targetUrl) {
+        window.history.replaceState(null, '', targetUrl);
       }
     }
   };

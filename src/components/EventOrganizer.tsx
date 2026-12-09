@@ -3,6 +3,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   query,
@@ -10,6 +11,7 @@ import {
   updateDoc,
   deleteDoc,
   where,
+  writeBatch,
   serverTimestamp,
 } from 'firebase/firestore';
 import {
@@ -136,6 +138,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
   const [evStatus, setEvStatus] = useState<EventStatus>('planning');
 
   const [savingEvent, setSavingEvent] = useState(false);
+  const [deletingEventId, setDeletingEventId] = useState<string | null>(null);
 
   // Selected event subcollections
   const selectedEvent = useMemo(
@@ -156,14 +159,20 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
   const [taskPriority, setTaskPriority] = useState<TaskPriority>('media');
   const [taskDueDate, setTaskDueDate] = useState('');
   const [taskTimeSlot, setTaskTimeSlot] = useState('');
+  const [savingTask, setSavingTask] = useState(false);
+  const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
 
   const [guestName, setGuestName] = useState('');
   const [guestPhone, setGuestPhone] = useState('');
   const [guestGroup, setGuestGroup] = useState('Familia');
   const [guestCompanions, setGuestCompanions] = useState(1);
+  const [savingGuest, setSavingGuest] = useState(false);
+  const [busyGuestId, setBusyGuestId] = useState<string | null>(null);
   const [tableName, setTableName] = useState('');
   const [tableCapacity, setTableCapacity] = useState(10);
   const [tableZone, setTableZone] = useState('Principal');
+  const [savingTable, setSavingTable] = useState(false);
+  const [busyTableId, setBusyTableId] = useState<string | null>(null);
 
   const [expConcept, setExpConcept] = useState('');
   const [expCategory, setExpCategory] = useState('Salón y jardín');
@@ -171,6 +180,8 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
   const [expTotal, setExpTotal] = useState(0);
   const [expPaid, setExpPaid] = useState(0);
   const [expDueDate, setExpDueDate] = useState('');
+  const [savingExpense, setSavingExpense] = useState(false);
+  const [busyExpenseId, setBusyExpenseId] = useState<string | null>(null);
 
   // Transaction / Payment modal
   const [txAmount, setTxAmount] = useState(0);
@@ -183,6 +194,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
   const [paymentNoticeTone, setPaymentNoticeTone] = useState<'info' | 'success' | 'error'>('info');
   const [cardGatewayReady, setCardGatewayReady] = useState(false);
   const [startingCheckout, setStartingCheckout] = useState(false);
+  const [savingTransaction, setSavingTransaction] = useState(false);
 
   // Invitation form state
   const [inviteTheme, setInviteTheme] = useState<InviteTheme>('editorial');
@@ -190,6 +202,8 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
   const [rsvpEnabled, setRsvpEnabled] = useState(true);
   const [inviteCopied, setInviteCopied] = useState(false);
   const [inviteSavedMsg, setInviteSavedMsg] = useState<string | null>(null);
+  const [publishingInvite, setPublishingInvite] = useState(false);
+  const [busyRsvpId, setBusyRsvpId] = useState<string | null>(null);
 
   // Calendar month state
   const [calYearMonth, setCalYearMonth] = useState(() => new Date().toISOString().slice(0, 7));
@@ -416,7 +430,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
     setEvDate(ev.date);
     setEvTime(ev.time || '18:00');
     setEvLocation(ev.location);
-    setEvCity('Acámbaro');
+    setEvCity(ev.city || 'Acámbaro');
     setEvGuests(ev.estimatedGuests);
     setEvBudget(ev.budget);
     setEvDesc(ev.description || '');
@@ -428,6 +442,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
 
   async function handleSaveEvent(e: React.FormEvent) {
     e.preventDefault();
+    if (savingEvent) return;
     setFormError(null);
 
     if (!evName.trim() || !evLocation.trim() || !evDate) {
@@ -492,19 +507,59 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
   }
 
   async function handleDeleteEvent(evId: string) {
+    if (!user || deletingEventId === evId) return;
+    setDeletingEventId(evId);
     setActionError(null);
     try {
+      const subNames = ['tasks', 'expenses', 'guests', 'tables'] as const;
+      const refsToDelete = [];
+      for (const sub of subNames) {
+        const snap = await getDocs(
+          query(collection(db, 'events', evId, sub), where('ownerId', '==', user.uid))
+        );
+        for (const d of snap.docs) {
+          refsToDelete.push(d.ref);
+        }
+      }
+      try {
+        const rsvpSnap = await getDocs(
+          query(collection(db, 'invitations', evId, 'rsvps'), where('ownerId', '==', user.uid))
+        );
+        for (const d of rsvpSnap.docs) {
+          refsToDelete.push(d.ref);
+        }
+      } catch {
+        // Invitation may not have been published yet
+      }
+
+      for (let i = 0; i < refsToDelete.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const ref of refsToDelete.slice(i, i + 400)) {
+          batch.delete(ref);
+        }
+        await batch.commit();
+      }
+
+      try {
+        await deleteDoc(doc(db, 'invitations', evId));
+      } catch {
+        // Ignore if invitation doc does not exist
+      }
+
       await deleteDoc(doc(db, 'events', evId));
       onSelectEventId(null);
     } catch {
       setActionError('No pudimos eliminar el evento. Intenta de nuevo.');
+    } finally {
+      setDeletingEventId(null);
     }
   }
 
   // --- TASKS ---
   async function handleAddTask(e: React.FormEvent) {
     e.preventDefault();
-    if (!user || !selectedEvent || !taskTitle.trim()) return;
+    if (!user || !selectedEvent || savingTask || !taskTitle.trim()) return;
+    setSavingTask(true);
     setActionError(null);
     const taskId = `task_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     try {
@@ -525,11 +580,14 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
       setTaskTimeSlot('');
     } catch {
       setActionError('No pudimos guardar la tarea. Intenta de nuevo.');
+    } finally {
+      setSavingTask(false);
     }
   }
 
   async function handleToggleTask(task: EventTask) {
-    if (!selectedEvent) return;
+    if (!selectedEvent || busyTaskId === task.id) return;
+    setBusyTaskId(task.id);
     setActionError(null);
     try {
       await updateDoc(doc(db, 'events', selectedEvent.id, 'tasks', task.id), {
@@ -538,23 +596,29 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
       });
     } catch {
       setActionError('No pudimos actualizar la tarea.');
+    } finally {
+      setBusyTaskId(null);
     }
   }
 
   async function handleDeleteTask(taskId: string) {
-    if (!selectedEvent) return;
+    if (!selectedEvent || busyTaskId === taskId) return;
+    setBusyTaskId(taskId);
     setActionError(null);
     try {
       await deleteDoc(doc(db, 'events', selectedEvent.id, 'tasks', taskId));
     } catch {
       setActionError('No pudimos eliminar la tarea.');
+    } finally {
+      setBusyTaskId(null);
     }
   }
 
   // --- GUESTS & TABLES ---
   async function handleAddGuest(e: React.FormEvent) {
     e.preventDefault();
-    if (!user || !selectedEvent || !guestName.trim()) return;
+    if (!user || !selectedEvent || savingGuest || !guestName.trim()) return;
+    setSavingGuest(true);
     setActionError(null);
     const guestId = `guest_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     try {
@@ -577,11 +641,14 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
       setGuestPhone('');
     } catch {
       setActionError('No pudimos agregar al invitado.');
+    } finally {
+      setSavingGuest(false);
     }
   }
 
   async function handleUpdateGuest(guestId: string, patch: Partial<EventGuest>) {
-    if (!selectedEvent) return;
+    if (!selectedEvent || busyGuestId === guestId) return;
+    setBusyGuestId(guestId);
     setActionError(null);
     try {
       await updateDoc(doc(db, 'events', selectedEvent.id, 'guests', guestId), {
@@ -590,22 +657,28 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
       });
     } catch {
       setActionError('No pudimos actualizar los datos del invitado.');
+    } finally {
+      setBusyGuestId(null);
     }
   }
 
   async function handleDeleteGuest(guestId: string) {
-    if (!selectedEvent) return;
+    if (!selectedEvent || busyGuestId === guestId) return;
+    setBusyGuestId(guestId);
     setActionError(null);
     try {
       await deleteDoc(doc(db, 'events', selectedEvent.id, 'guests', guestId));
     } catch {
       setActionError('No pudimos eliminar al invitado.');
+    } finally {
+      setBusyGuestId(null);
     }
   }
 
   async function handleAddTable(e: React.FormEvent) {
     e.preventDefault();
-    if (!user || !selectedEvent || !tableName.trim()) return;
+    if (!user || !selectedEvent || savingTable || !tableName.trim()) return;
+    setSavingTable(true);
     setActionError(null);
     const tableId = `tbl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     try {
@@ -621,6 +694,32 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
       setTableName('');
     } catch {
       setActionError('No pudimos registrar la mesa.');
+    } finally {
+      setSavingTable(false);
+    }
+  }
+
+  async function handleDeleteTable(tableId: string) {
+    if (!selectedEvent || busyTableId === tableId) return;
+    setBusyTableId(tableId);
+    setActionError(null);
+    try {
+      const batch = writeBatch(db);
+      for (const g of guests) {
+        if (g.tableId === tableId) {
+          batch.update(doc(db, 'events', selectedEvent.id, 'guests', g.id), {
+            tableId: '',
+            tableName: '',
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      batch.delete(doc(db, 'events', selectedEvent.id, 'tables', tableId));
+      await batch.commit();
+    } catch {
+      setActionError('No pudimos eliminar la mesa.');
+    } finally {
+      setBusyTableId(null);
     }
   }
 
@@ -655,7 +754,8 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
   // --- INVITATION ---
   async function handlePublishInvitation(e: React.FormEvent) {
     e.preventDefault();
-    if (!user || !selectedEvent) return;
+    if (!user || !selectedEvent || publishingInvite) return;
+    setPublishingInvite(true);
     setInviteSavedMsg(null);
     setActionError(null);
     const inviteId = selectedEvent.id;
@@ -701,11 +801,14 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
       setInviteSavedMsg('¡Listo! Tu invitación ya está lista para mandarla por WhatsApp y QR.');
     } catch {
       setActionError('No pudimos publicar o actualizar la invitación.');
+    } finally {
+      setPublishingInvite(false);
     }
   }
 
   async function handleImportRsvpAsGuest(rsvp: InvitationRsvp) {
-    if (!user || !selectedEvent) return;
+    if (!user || !selectedEvent || busyRsvpId === rsvp.id) return;
+    setBusyRsvpId(rsvp.id);
     setActionError(null);
     const guestId = `guest_rsvp_${rsvp.id}`;
     const guestRef = doc(db, 'events', selectedEvent.id, 'guests', guestId);
@@ -738,13 +841,16 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
       }
     } catch {
       setActionError('No pudimos importar la confirmación a tu lista de invitados.');
+    } finally {
+      setBusyRsvpId(null);
     }
   }
 
   // --- EXPENSES & TRANSACTIONS ---
   async function handleAddExpense(e: React.FormEvent) {
     e.preventDefault();
-    if (!user || !selectedEvent || !expConcept.trim()) return;
+    if (!user || !selectedEvent || savingExpense || !expConcept.trim()) return;
+    setSavingExpense(true);
     setActionError(null);
     const expId = `exp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const total = Math.max(0, Number(expTotal) || 0);
@@ -771,12 +877,14 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
       setExpPaid(0);
     } catch {
       setActionError('No pudimos guardar el gasto.');
+    } finally {
+      setSavingExpense(false);
     }
   }
 
   async function handleRegisterPayment(e: React.FormEvent) {
     e.preventDefault();
-    if (!user || !selectedEvent) return;
+    if (!user || !selectedEvent || startingCheckout || savingTransaction) return;
     setPaymentNotice(null);
     setActionError(null);
 
@@ -833,6 +941,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
 
     if (txAmount <= 0) return;
 
+    setSavingTransaction(true);
     const txId = `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     try {
       await setDoc(doc(db, 'transactions', txId), {
@@ -858,11 +967,14 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
     } catch {
       setPaymentNoticeTone('error');
       setPaymentNotice('No pudimos guardar el movimiento en tu historial.');
+    } finally {
+      setSavingTransaction(false);
     }
   }
 
   async function handleMarkExpensePaid(exp: EventExpense) {
-    if (!selectedEvent) return;
+    if (!selectedEvent || busyExpenseId === exp.id) return;
+    setBusyExpenseId(exp.id);
     setActionError(null);
     try {
       await updateDoc(doc(db, 'events', selectedEvent.id, 'expenses', exp.id), {
@@ -872,16 +984,21 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
       });
     } catch {
       setActionError('No pudimos actualizar el pago del gasto.');
+    } finally {
+      setBusyExpenseId(null);
     }
   }
 
   async function handleDeleteExpense(expId: string) {
-    if (!selectedEvent) return;
+    if (!selectedEvent || busyExpenseId === expId) return;
+    setBusyExpenseId(expId);
     setActionError(null);
     try {
       await deleteDoc(doc(db, 'events', selectedEvent.id, 'expenses', expId));
     } catch {
       setActionError('No pudimos eliminar el gasto.');
+    } finally {
+      setBusyExpenseId(null);
     }
   }
 
@@ -1197,6 +1314,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
               statusLabels={EVENT_STATUS_LABELS}
               confirmedSeats={confirmedSeats}
               uploadingCover={uploadingCover}
+              deletingEvent={deletingEventId === selectedEvent.id}
               onTriggerCoverUpload={() => coverFileInputRef.current?.click()}
               onEditEvent={openEditEventModal}
               onDeleteEvent={handleDeleteEvent}
@@ -1217,6 +1335,8 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
               taskPriority={taskPriority}
               taskDueDate={taskDueDate}
               taskTimeSlot={taskTimeSlot}
+              savingTask={savingTask}
+              busyTaskId={busyTaskId}
               onChangeTitle={setTaskTitle}
               onChangePhase={setTaskPhase}
               onChangePriority={setTaskPriority}
@@ -1242,6 +1362,10 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
               tableName={tableName}
               tableCapacity={tableCapacity}
               tableZone={tableZone}
+              savingGuest={savingGuest}
+              busyGuestId={busyGuestId}
+              savingTable={savingTable}
+              busyTableId={busyTableId}
               onChangeGuestName={setGuestName}
               onChangeGuestPhone={setGuestPhone}
               onChangeGuestGroup={setGuestGroup}
@@ -1253,6 +1377,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
               onAddTable={handleAddTable}
               onUpdateGuest={handleUpdateGuest}
               onDeleteGuest={handleDeleteGuest}
+              onDeleteTable={handleDeleteTable}
               onExportGuestsCSV={handleExportGuestsCSV}
             />
           )}
@@ -1268,6 +1393,8 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
               inviteCopied={inviteCopied}
               inviteUrl={inviteUrl}
               rsvps={rsvps}
+              publishingInvite={publishingInvite}
+              busyRsvpId={busyRsvpId}
               onChangeTheme={setInviteTheme}
               onChangeMessage={setInviteMessage}
               onChangeRsvpEnabled={setRsvpEnabled}
@@ -1379,8 +1506,8 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                         className={festivaInputClass}
                       />
                     </div>
-                    <FestivaButton type="submit" variant="primary" className="w-full">
-                      Agregar al presupuesto
+                    <FestivaButton type="submit" variant="primary" disabled={savingExpense} className="w-full">
+                      {savingExpense ? 'Guardando...' : 'Agregar al presupuesto'}
                     </FestivaButton>
                   </form>
 
@@ -1553,8 +1680,8 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                           placeholder="Folio o referencia bancaria"
                           className={festivaInputClass}
                         />
-                        <FestivaButton type="submit" variant="dark" className="w-full">
-                          Guardar movimiento
+                        <FestivaButton type="submit" variant="dark" disabled={savingTransaction} className="w-full">
+                          {savingTransaction ? 'Guardando movimiento...' : 'Guardar movimiento'}
                         </FestivaButton>
                       </>
                     )}
@@ -1598,16 +1725,18 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                                     {ex.status !== 'paid' && (
                                       <button
                                         type="button"
+                                        disabled={busyExpenseId === ex.id}
                                         onClick={() => handleMarkExpensePaid(ex)}
-                                        className="text-[#C81E2B] font-bold hover:underline"
+                                        className="text-[#C81E2B] font-bold hover:underline disabled:opacity-50"
                                       >
                                         Liquidar
                                       </button>
                                     )}
                                     <button
                                       type="button"
+                                      disabled={busyExpenseId === ex.id}
                                       onClick={() => handleDeleteExpense(ex.id)}
-                                      className="text-[#6E5A58] hover:text-red-700"
+                                      className="text-[#6E5A58] hover:text-red-700 disabled:opacity-50"
                                     >
                                       Eliminar
                                     </button>
@@ -1688,6 +1817,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
         evDate={evDate}
         evTime={evTime}
         evLocation={evLocation}
+        evCity={evCity}
         evGuests={evGuests}
         evBudget={evBudget}
         evCover={evCover}
@@ -1700,6 +1830,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
         onChangeDate={setEvDate}
         onChangeTime={setEvTime}
         onChangeLocation={setEvLocation}
+        onChangeCity={setEvCity}
         onChangeGuests={setEvGuests}
         onChangeBudget={setEvBudget}
         onChangeCover={setEvCover}

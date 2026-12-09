@@ -24,6 +24,7 @@ interface EventFormModalProps {
   evDate: string;
   evTime: string;
   evLocation: string;
+  evCity: string;
   evGuests: number;
   evBudget: number;
   evCover: string;
@@ -36,6 +37,7 @@ interface EventFormModalProps {
   onChangeDate: (v: string) => void;
   onChangeTime: (v: string) => void;
   onChangeLocation: (v: string) => void;
+  onChangeCity: (v: string) => void;
   onChangeGuests: (v: number) => void;
   onChangeBudget: (v: number) => void;
   onChangeCover: (v: string) => void;
@@ -58,6 +60,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
   evDate,
   evTime,
   evLocation,
+  evCity,
   evGuests,
   evBudget,
   evCover,
@@ -70,6 +73,7 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
   onChangeDate,
   onChangeTime,
   onChangeLocation,
+  onChangeCity,
   onChangeGuests,
   onChangeBudget,
   onChangeCover,
@@ -195,12 +199,14 @@ export const EventFormModal: React.FC<EventFormModalProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-[#1F1112] mb-1">Zona de operación</label>
+              <label className="block text-xs font-semibold text-[#1F1112] mb-1">Ciudad / Municipio</label>
               <input
                 type="text"
-                readOnly
-                value="Acámbaro, Guanajuato"
-                className={`${festivaInputClass} bg-[#FAF7F5] font-semibold text-[#2E7D32] cursor-default`}
+                maxLength={80}
+                value={evCity}
+                onChange={(e) => onChangeCity(e.target.value)}
+                placeholder="Ej. Acámbaro, Guanajuato"
+                className={festivaInputClass}
               />
             </div>
           </div>

@@ -3,11 +3,14 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   query,
   setDoc,
   updateDoc,
+  where,
+  writeBatch,
   serverTimestamp,
 } from 'firebase/firestore';
 import {
@@ -27,6 +30,7 @@ import {
   BarChart3,
   Building2,
   Trash2,
+  CreditCard,
 } from 'lucide-react';
 
 import { db } from '../lib/firebase';
@@ -35,7 +39,13 @@ import { FestivaMarkSVG } from './ui/FestivaLogo';
 import { ErrorBanner } from './ui/UIStates';
 import { AdminDeleteModal } from './admin/AdminModals';
 import {
+  AdminPaymentsPanel,
+  type PaymentAuditLogRecord,
+  type WebhookEventRecord,
+} from './admin/AdminPaymentsPanel';
+import {
   adminModerateListing,
+  deleteListingStorageFile,
   formatListingPrice,
   LISTING_STATUS_LABELS,
   subscribeAllListingsAdmin,
@@ -50,10 +60,12 @@ import {
   type FestivaEvent,
   type MarketplaceCategory,
   type ModerationReport,
+  type PaymentRecord,
   type ProviderApprovalStatus,
   type ProviderListing,
   type ProviderProfile,
   type Quote,
+  type RefundIntentRecord,
   type UserProfile,
 } from '../types/festiva';
 import {
@@ -78,6 +90,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
     | 'users'
     | 'events'
     | 'transactions'
+    | 'payments'
     | 'categories'
     | 'reports'
     | 'logs'
@@ -88,6 +101,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
   const [eventsList, setEventsList] = useState<FestivaEvent[]>([]);
   const [quotesList, setQuotesList] = useState<Quote[]>([]);
   const [contractsList, setContractsList] = useState<ContractRecord[]>([]);
+  const [paymentsList, setPaymentsList] = useState<PaymentRecord[]>([]);
+  const [refundIntentsList, setRefundIntentsList] = useState<RefundIntentRecord[]>([]);
+  const [webhookEventsList, setWebhookEventsList] = useState<WebhookEventRecord[]>([]);
+  const [auditLogsList, setAuditLogsList] = useState<PaymentAuditLogRecord[]>([]);
   const [reports, setReports] = useState<ModerationReport[]>([]);
   const [logs, setLogs] = useState<AdminLogEntry[]>([]);
 
@@ -100,6 +117,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
   const [actionError, setActionError] = useState<string | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{ type: string; id: string; label: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [busyActionKey, setBusyActionKey] = useState<string | null>(null);
 
 
   useEffect(() => {
@@ -146,6 +164,30 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
       () => setLogs([])
     );
 
+    const unsubPayments = onSnapshot(
+      query(collection(db, 'payments'), limit(200)),
+      (snap) => setPaymentsList(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PaymentRecord, 'id'>) }))),
+      () => setPaymentsList([])
+    );
+
+    const unsubRefundIntents = onSnapshot(
+      query(collection(db, 'refundIntents'), limit(150)),
+      (snap) => setRefundIntentsList(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<RefundIntentRecord, 'id'>) }))),
+      () => setRefundIntentsList([])
+    );
+
+    const unsubWebhookEvents = onSnapshot(
+      query(collection(db, 'webhookEvents'), limit(150)),
+      (snap) => setWebhookEventsList(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<WebhookEventRecord, 'id'>) }))),
+      () => setWebhookEventsList([])
+    );
+
+    const unsubAuditLogs = onSnapshot(
+      query(collection(db, 'auditLogs'), limit(150)),
+      (snap) => setAuditLogsList(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PaymentAuditLogRecord, 'id'>) }))),
+      () => setAuditLogsList([])
+    );
+
     return () => {
       unsubUsers();
       unsubListings();
@@ -154,6 +196,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
       unsubContracts();
       unsubReports();
       unsubLogs();
+      unsubPayments();
+      unsubRefundIntents();
+      unsubWebhookEvents();
+      unsubAuditLogs();
     };
   }, [isAdminServerVerified]);
 
@@ -186,7 +232,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
     }
   }
 
+  async function deleteDocsChunked(refs: Array<ReturnType<typeof doc>>) {
+    const CHUNK_SIZE = 400;
+    for (let i = 0; i < refs.length; i += CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      refs.slice(i, i + CHUNK_SIZE).forEach((ref) => batch.delete(ref));
+      await batch.commit();
+    }
+  }
+
   async function handleProviderApproval(prov: ProviderProfile, approvalStatus: ProviderApprovalStatus) {
+    if (busyActionKey || deleting) return;
+    setBusyActionKey(`provider:${prov.id}`);
     setActionError(null);
     setActionMessage(null);
     try {
@@ -203,10 +260,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
       setActionMessage(`Proveedor "${prov.businessName}" actualizado a ${approvalStatus}.`);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'No pudimos actualizar el estado del proveedor.');
+    } finally {
+      setBusyActionKey(null);
     }
   }
 
   async function handleModerateListing(listing: ProviderListing, status: ProviderListing['status'], reason = '') {
+    if (busyActionKey || deleting) return;
+    setBusyActionKey(`listing:${listing.id}`);
     setActionError(null);
     setActionMessage(null);
     try {
@@ -225,10 +286,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
       setActionMessage(`Publicación "${listing.title}" moderada con estado: ${LISTING_STATUS_LABELS[status]}.`);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'No pudimos moderar esta publicación.');
+    } finally {
+      setBusyActionKey(null);
     }
   }
 
   async function handleToggleFeatured(prov: ProviderProfile) {
+    if (busyActionKey || deleting) return;
+    setBusyActionKey(`featured:${prov.id}`);
     setActionError(null);
     setActionMessage(null);
     try {
@@ -244,10 +309,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
       setActionMessage(`Estado destacado actualizado para "${prov.businessName}".`);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'No pudimos actualizar destacado del proveedor.');
+    } finally {
+      setBusyActionKey(null);
     }
   }
 
   async function handleSeedDefaultCategories() {
+    if (busyActionKey || deleting) return;
+    setBusyActionKey('categories:seed');
     setActionError(null);
     setActionMessage(null);
     try {
@@ -264,13 +333,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
       setActionMessage('Las 17 categorías oficiales de FESTIVA fueron sincronizadas.');
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'No pudimos sincronizar las categorías.');
+    } finally {
+      setBusyActionKey(null);
     }
   }
 
   async function handleCreateCategory(e: React.FormEvent) {
     e.preventDefault();
+    if (busyActionKey || deleting) return;
     const slug = newCatSlug.toLowerCase().trim().replace(/[^a-z0-9_-]+/g, '-');
     if (!slug || !newCatName.trim()) return;
+    setBusyActionKey('categories:create');
     setActionError(null);
     setActionMessage(null);
     try {
@@ -287,27 +360,32 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
       setNewCatSlug('');
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'No pudimos crear la categoría.');
+    } finally {
+      setBusyActionKey(null);
     }
   }
 
   async function handleToggleCategory(cat: MarketplaceCategory) {
+    if (busyActionKey || deleting) return;
+    setBusyActionKey(`category:${cat.id}`);
     setActionError(null);
     setActionMessage(null);
     try {
       await updateDoc(doc(db, 'categories', cat.id), {
-        slug: cat.slug,
-        name: cat.name,
         active: !cat.active,
-        order: cat.order,
         updatedAt: serverTimestamp(),
       });
       await recordAuditLog('Cambiar estado categoría', `categories/${cat.id}`, `${cat.name}: ${!cat.active}`);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'No pudimos cambiar el estado de la categoría.');
+    } finally {
+      setBusyActionKey(null);
     }
   }
 
   async function handleResolveReport(rep: ModerationReport, status: ModerationReport['status']) {
+    if (busyActionKey || deleting) return;
+    setBusyActionKey(`report:${rep.id}`);
     setActionError(null);
     setActionMessage(null);
     try {
@@ -319,22 +397,55 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
       setActionMessage(`Reporte marcado como ${status}.`);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'No pudimos resolver el reporte.');
+    } finally {
+      setBusyActionKey(null);
     }
   }
 
   async function handleExecuteDelete() {
-    if (!deleteConfirm) return;
+    if (!deleteConfirm || deleting) return;
     setDeleting(true);
     setActionError(null);
     setActionMessage(null);
     const { type, id, label } = deleteConfirm;
     try {
       if (type === 'provider') {
-        await deleteDoc(doc(db, 'providers', id));
-        await recordAuditLog('Eliminar proveedor', `providers/${id}`, label);
-        setActionMessage(`Solicitud y perfil de proveedor "${label}" eliminados de la plataforma.`);
+        const [listingsSnap, photosSnap, reviewsSnap] = await Promise.all([
+          getDocs(query(collection(db, 'providerListings'), where('providerId', '==', id))),
+          getDocs(collection(db, 'providers', id, 'photos')),
+          getDocs(collection(db, 'providers', id, 'reviews')),
+        ]);
+        const storagePaths: string[] = [];
+        const refsToDelete: Array<ReturnType<typeof doc>> = [];
+        listingsSnap.docs.forEach((d) => {
+          const data = d.data() as Partial<ProviderListing>;
+          if (Array.isArray(data.storagePaths)) {
+            data.storagePaths.forEach((p) => {
+              if (typeof p === 'string' && p) storagePaths.push(p);
+            });
+          }
+          refsToDelete.push(d.ref);
+        });
+        photosSnap.docs.forEach((d) => refsToDelete.push(d.ref));
+        reviewsSnap.docs.forEach((d) => refsToDelete.push(d.ref));
+        refsToDelete.push(doc(db, 'providers', id));
+
+        await deleteDocsChunked(refsToDelete);
+        if (storagePaths.length > 0) {
+          await Promise.allSettled(storagePaths.map((path) => deleteListingStorageFile(path)));
+        }
+        await recordAuditLog(
+          'Eliminar proveedor',
+          `providers/${id}`,
+          `${label} (cascada: ${listingsSnap.size} publicaciones, ${photosSnap.size} fotos, ${reviewsSnap.size} reseñas)`
+        );
+        setActionMessage(`Proveedor "${label}" y sus publicaciones/registros asociados fueron eliminados.`);
       } else if (type === 'listing') {
+        const targetListing = listingsList.find((l) => l.id === id);
         await deleteDoc(doc(db, 'providerListings', id));
+        if (targetListing?.storagePaths?.length) {
+          await Promise.allSettled(targetListing.storagePaths.map((path) => deleteListingStorageFile(path)));
+        }
         await recordAuditLog('Eliminar publicación', `providerListings/${id}`, label);
         setActionMessage(`Publicación "${label}" eliminada exitosamente.`);
       } else if (type === 'user') {
@@ -342,9 +453,29 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
         await recordAuditLog('Eliminar usuario', `users/${id}`, label);
         setActionMessage(`Usuario "${label}" eliminado del sistema.`);
       } else if (type === 'event') {
-        await deleteDoc(doc(db, 'events', id));
-        await recordAuditLog('Eliminar evento', `events/${id}`, label);
-        setActionMessage(`Evento "${label}" eliminado.`);
+        const [tasksSnap, expensesSnap, guestsSnap, tablesSnap, rsvpsSnap] = await Promise.all([
+          getDocs(collection(db, 'events', id, 'tasks')),
+          getDocs(collection(db, 'events', id, 'expenses')),
+          getDocs(collection(db, 'events', id, 'guests')),
+          getDocs(collection(db, 'events', id, 'tables')),
+          getDocs(collection(db, 'invitations', id, 'rsvps')),
+        ]);
+        const refsToDelete: Array<ReturnType<typeof doc>> = [
+          ...tasksSnap.docs.map((d) => d.ref),
+          ...expensesSnap.docs.map((d) => d.ref),
+          ...guestsSnap.docs.map((d) => d.ref),
+          ...tablesSnap.docs.map((d) => d.ref),
+          ...rsvpsSnap.docs.map((d) => d.ref),
+          doc(db, 'invitations', id),
+          doc(db, 'events', id),
+        ];
+        await deleteDocsChunked(refsToDelete);
+        await recordAuditLog(
+          'Eliminar evento',
+          `events/${id}`,
+          `${label} (cascada: ${tasksSnap.size} tareas, ${expensesSnap.size} gastos, ${guestsSnap.size} invitados, ${tablesSnap.size} mesas, ${rsvpsSnap.size} RSVPs)`
+        );
+        setActionMessage(`Evento "${label}" y sus subcolecciones fueron eliminados.`);
       } else if (type === 'quote') {
         await deleteDoc(doc(db, 'quotes', id));
         await recordAuditLog('Eliminar cotización', `quotes/${id}`, label);
@@ -459,7 +590,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
           { id: 'users', label: `Usuarios (${usersList.length})`, icon: Users },
           { id: 'events', label: `Eventos (${eventsList.length})`, icon: CalendarDays },
           { id: 'transactions', label: `Cotizaciones y Contratos (${quotesList.length}/${contractsList.length})`, icon: FileText },
-          { id: 'categories', label: 'Categorías (17)', icon: FolderTree },
+          { id: 'payments', label: `Pagos y Reembolsos (${paymentsList.length})`, icon: CreditCard },
+          { id: 'categories', label: `Categorías (${categories.length})`, icon: FolderTree },
           { id: 'reports', label: `Reportes (${openReports.length})`, icon: Flag },
           { id: 'logs', label: `Bitácora (${logs.length})`, icon: Activity },
         ].map((t) => {
@@ -565,24 +697,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
+                      disabled={busyActionKey !== null || deleting}
                       onClick={() => handleProviderApproval(p, 'approved')}
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-[#2E7D32] px-3 py-1.5 font-semibold text-white hover:bg-[#1B5E20] transition-colors"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-[#2E7D32] px-3 py-1.5 font-semibold text-white hover:bg-[#1B5E20] disabled:opacity-50 transition-colors"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       Aprobar
                     </button>
                     <button
                       type="button"
+                      disabled={busyActionKey !== null || deleting}
                       onClick={() => handleProviderApproval(p, 'suspended')}
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 font-semibold text-red-800 hover:bg-red-100 transition-colors"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 font-semibold text-red-800 hover:bg-red-100 disabled:opacity-50 transition-colors"
                     >
                       <XCircle className="h-3.5 w-3.5" />
                       Suspender
                     </button>
                     <button
                       type="button"
+                      disabled={busyActionKey !== null || deleting}
                       onClick={() => handleToggleFeatured(p)}
-                      className={`inline-flex min-h-[36px] items-center gap-1 rounded-xl border px-3 py-1.5 font-semibold transition-colors ${
+                      className={`inline-flex min-h-[36px] items-center gap-1 rounded-xl border px-3 py-1.5 font-semibold disabled:opacity-50 transition-colors ${
                         p.isFeatured ? 'border-[#C81E2B]/40 bg-[#FDF1F2] text-[#C81E2B]' : 'border-[#E5D7D3] text-[#1F1112] hover:bg-[#FAF7F5]'
                       }`}
                     >
@@ -591,8 +726,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
                     </button>
                     <button
                       type="button"
+                      disabled={busyActionKey !== null || deleting}
                       onClick={() => setDeleteConfirm({ type: 'provider', id: p.id, label: `Solicitud / Proveedor "${p.businessName}"` })}
-                      className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-red-300 bg-red-50 px-3 py-1.5 font-semibold text-red-700 hover:bg-red-100 transition-colors"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-red-300 bg-red-50 px-3 py-1.5 font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50 transition-colors"
                       title="Eliminar solicitud o proveedor"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -662,35 +798,39 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
+                          disabled={busyActionKey !== null || deleting}
                           onClick={() => handleModerateListing(item, 'published')}
-                          className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-[#2E7D32] px-3 py-1.5 font-semibold text-white hover:bg-[#1B5E20] transition-colors"
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-[#2E7D32] px-3 py-1.5 font-semibold text-white hover:bg-[#1B5E20] disabled:opacity-50 transition-colors"
                         >
                           <CheckCircle2 className="h-3.5 w-3.5" />
                           <span>Publicar</span>
                         </button>
                         <button
                           type="button"
+                          disabled={busyActionKey !== null || deleting}
                           onClick={() => handleModerateListing(item, 'paused')}
-                          className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[#E5D7D3] bg-white px-3 py-1.5 font-semibold text-[#1F1112] hover:bg-[#FAF7F5] transition-colors"
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[#E5D7D3] bg-white px-3 py-1.5 font-semibold text-[#1F1112] hover:bg-[#FAF7F5] disabled:opacity-50 transition-colors"
                         >
                           <PauseCircle className="h-3.5 w-3.5" />
                           <span>Pausar</span>
                         </button>
                         <button
                           type="button"
+                          disabled={busyActionKey !== null || deleting}
                           onClick={() => {
                             setRejectingListingId(item.id);
                             setRejectReason(item.rejectionReason || '');
                           }}
-                          className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 font-semibold text-red-800 hover:bg-red-100 transition-colors"
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 font-semibold text-red-800 hover:bg-red-100 disabled:opacity-50 transition-colors"
                         >
                           <XCircle className="h-3.5 w-3.5" />
                           <span>Rechazar</span>
                         </button>
                         <button
                           type="button"
+                          disabled={busyActionKey !== null || deleting}
                           onClick={() => setDeleteConfirm({ type: 'listing', id: item.id, label: `Publicación "${item.title}"` })}
-                          className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-red-300 bg-red-50 px-3 py-1.5 font-semibold text-red-700 hover:bg-red-100 transition-colors"
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-red-300 bg-red-50 px-3 py-1.5 font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50 transition-colors"
                           title="Eliminar publicación"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -713,6 +853,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
                           type="button"
                           variant="danger"
                           size="sm"
+                          disabled={busyActionKey !== null || deleting}
                           onClick={() => handleModerateListing(item, 'rejected', rejectReason)}
                         >
                           Confirmar rechazo
@@ -721,6 +862,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
                           type="button"
                           variant="ghost"
                           size="sm"
+                          disabled={busyActionKey !== null || deleting}
                           onClick={() => setRejectingListingId(null)}
                         >
                           Cancelar
@@ -867,12 +1009,43 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
         </div>
       )}
 
+      {/* Tab 6b: Payments & Refunds */}
+      {adminTab === 'payments' && (
+        <AdminPaymentsPanel
+          contracts={contractsList}
+          payments={paymentsList}
+          refundIntents={refundIntentsList}
+          webhookEvents={webhookEventsList}
+          auditLogs={auditLogsList}
+          onSuccessMessage={(msg) => {
+            setActionError(null);
+            setActionMessage(msg);
+          }}
+          onErrorMessage={(msg) => {
+            setActionMessage(null);
+            setActionError(msg);
+          }}
+          onAfterRefund={async (contractId, refundId, amount, reason) => {
+            await recordAuditLog(
+              'Ejecutar reembolso Mercado Pago',
+              `contracts/${contractId}`,
+              `Refund MP ${refundId} por $${amount.toFixed(2)} MXN · ${reason}`
+            );
+          }}
+        />
+      )}
+
       {/* Tab 7: Categories */}
       {adminTab === 'categories' && (
         <FestivaCard className="space-y-4 border-t-4 border-t-[#2E7D32]">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-display text-lg font-extrabold text-[#1F1112]">Categorías del Marketplace</h2>
-            <FestivaButton variant="leaf" size="sm" onClick={handleSeedDefaultCategories}>
+            <FestivaButton
+              variant="leaf"
+              size="sm"
+              disabled={busyActionKey !== null || deleting}
+              onClick={handleSeedDefaultCategories}
+            >
               Sincronizar 17 categorías oficiales
             </FestivaButton>
           </div>
@@ -894,7 +1067,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
               placeholder="slug (ej. mariachis)"
               className={festivaInputClass}
             />
-            <FestivaButton type="submit" variant="primary">
+            <FestivaButton type="submit" variant="primary" disabled={busyActionKey !== null || deleting}>
               Agregar categoría
             </FestivaButton>
           </form>
@@ -909,8 +1082,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
                   {categories.length > 0 && (
                     <button
                       type="button"
+                      disabled={busyActionKey !== null || deleting}
                       onClick={() => handleToggleCategory(c)}
-                      className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50 ${
                         c.active ? 'bg-[#EDF7EE] text-[#1B5E20]' : 'bg-[#E5D7D3] text-[#6E5A58]'
                       }`}
                     >
@@ -919,8 +1093,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
                   )}
                   <button
                     type="button"
+                    disabled={busyActionKey !== null || deleting}
                     onClick={() => setDeleteConfirm({ type: 'category', id: c.id || c.slug, label: `Categoría "${c.name}"` })}
-                    className="rounded-lg p-1.5 text-red-600 hover:bg-red-50 transition-colors"
+                    className="rounded-lg p-1.5 text-red-600 hover:bg-red-50 disabled:opacity-50 transition-colors"
                     title="Eliminar categoría"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -952,18 +1127,29 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
                   <div className="flex items-center gap-2">
                     {r.status === 'open' && (
                       <>
-                        <FestivaButton variant="leaf" size="sm" onClick={() => handleResolveReport(r, 'resolved')}>
+                        <FestivaButton
+                          variant="leaf"
+                          size="sm"
+                          disabled={busyActionKey !== null || deleting}
+                          onClick={() => handleResolveReport(r, 'resolved')}
+                        >
                           Resolver
                         </FestivaButton>
-                        <FestivaButton variant="ghost" size="sm" onClick={() => handleResolveReport(r, 'dismissed')}>
+                        <FestivaButton
+                          variant="ghost"
+                          size="sm"
+                          disabled={busyActionKey !== null || deleting}
+                          onClick={() => handleResolveReport(r, 'dismissed')}
+                        >
                           Descartar
                         </FestivaButton>
                       </>
                     )}
                     <button
                       type="button"
+                      disabled={busyActionKey !== null || deleting}
                       onClick={() => setDeleteConfirm({ type: 'report', id: r.id, label: `Reporte ${r.targetType} (${r.targetId})` })}
-                      className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-red-300 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 transition-colors"
+                      className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-red-300 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50 transition-colors"
                       title="Eliminar reporte"
                     >
                       <Trash2 className="h-3.5 w-3.5" />

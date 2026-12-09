@@ -335,6 +335,7 @@
         "read": { "type": "boolean" },
         "linkTab": { "type": "string", "maxLength": 40 },
         "contractId": { "type": "string", "maxLength": 128 },
+        "quoteId": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "title", "body", "type", "read", "createdAt"]
@@ -429,6 +430,12 @@
         "formalizedAtIso": { "type": "string", "maxLength": 40 },
         "cancellationReason": { "type": "string", "maxLength": 500 },
         "cancelledByRole": { "type": "string", "enum": ["", "client", "provider", "admin"] },
+        "cancelledByUid": { "type": "string", "maxLength": 128 },
+        "cancellationAuthority": { "type": "string", "maxLength": 60 },
+        "cancellationPolicyVersion": { "type": "string", "maxLength": 60 },
+        "cancellationCalculatedAtIso": { "type": "string", "maxLength": 60 },
+        "cancellationBasePaidAmount": { "type": "number" },
+        "cancellationMutualForceMajeure": { "type": "boolean" },
         "splitClientRefund": { "type": "number" },
         "splitProviderPayout": { "type": "number" },
         "splitPlatformFee": { "type": "number" },
@@ -437,6 +444,7 @@
         "advancedSignatureOption": { "type": "string", "maxLength": 200 },
         "paidAmount": { "type": "number" },
         "pendingBalance": { "type": "number" },
+        "refundedAmountTotal": { "type": "number" },
         "paymentStatus": {
           "type": "string",
           "enum": ["", "pending", "partial", "paid", "refunded", "partially_refunded", "under_review", "approved", "rejected", "cancelled"]
@@ -444,6 +452,20 @@
         "lastPaymentUpdate": { "type": "string", "maxLength": 40 },
         "mercadoPagoPaymentId": { "type": "string", "maxLength": 128 },
         "lastVerifiedAmount": { "type": "number" },
+        "activePaymentId": { "type": "string", "maxLength": 128 },
+        "activePaymentType": { "type": "string", "enum": ["", "deposit", "partial", "final"] },
+        "activePaymentAmount": { "type": "number" },
+        "activePaymentAttempt": { "type": "integer" },
+        "activePaymentNonce": { "type": "string", "maxLength": 128 },
+        "activePaymentLockUntil": { "type": "string", "maxLength": 60 },
+        "nextPaymentAttemptSeq": { "type": "integer" },
+        "commissionInformativeAmount": { "type": "number" },
+        "commissionEarnedAmount": { "type": "number" },
+        "financialIncident": { "type": "boolean" },
+        "financialIncidentStatus": { "type": "string", "maxLength": 60 },
+        "financialIncidentReason": { "type": "string", "maxLength": 500 },
+        "financialIncidentPaymentId": { "type": "string", "maxLength": 128 },
+        "financialIncidentUpdatedAt": { "type": "string", "maxLength": 60 },
         "refundExecuted": { "type": "boolean" },
         "refundExecutionPending": { "type": "boolean" },
         "refundExecutedAt": { "type": "string", "maxLength": 40 },
@@ -575,11 +597,17 @@
         "providerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "providerOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "paymentType": { "type": "string", "enum": ["deposit", "partial", "final"] },
+        "attemptNumber": { "type": "integer" },
+        "attemptNonce": { "type": "string", "maxLength": 128 },
+        "preferenceState": { "type": "string", "enum": ["creating", "ready", "failed"] },
+        "creationLockUntil": { "type": "string", "maxLength": 60 },
         "expectedAmount": { "type": "number" },
         "verifiedAmount": { "type": "number" },
         "refundedAmount": { "type": "number" },
         "commissionRate": { "type": "number" },
         "commissionAmount": { "type": "number" },
+        "refundedCommissionAmount": { "type": "number" },
+        "netCommissionEarned": { "type": "number" },
         "providerNetAmount": { "type": "number" },
         "currency": { "type": "string", "enum": ["MXN"] },
         "paymentStatus": {
@@ -613,6 +641,9 @@
       "type": "object",
       "properties": {
         "paymentId": { "type": "string", "maxLength": 128 },
+        "topic": { "type": "string", "maxLength": 60 },
+        "receivedAt": { "type": "string", "maxLength": 40 },
+        "retryCount": { "type": "integer" },
         "internalPaymentId": { "type": "string", "maxLength": 128 },
         "contractId": { "type": "string", "maxLength": 128 },
         "externalReference": { "type": "string", "maxLength": 128 },
@@ -637,13 +668,45 @@
         "action": { "type": "string", "maxLength": 120 },
         "contractId": { "type": "string", "maxLength": 128 },
         "paymentId": { "type": "string", "maxLength": 128 },
+        "refundIntentId": { "type": "string", "maxLength": 128 },
         "refundId": { "type": "string", "maxLength": 128 },
         "amount": { "type": "number" },
+        "recoveredFromPending": { "type": "boolean" },
+        "contractPaymentStatus": { "type": "string", "maxLength": 40 },
         "reason": { "type": "string", "maxLength": 300 },
         "timestamp": { "type": "string", "maxLength": 40 },
         "result": { "type": "string", "maxLength": 40 }
       },
       "required": ["adminUid", "adminEmail", "action", "timestamp", "result"]
+    },
+    "RefundIntent": {
+      "title": "RefundIntent",
+      "description": "Intención y resultado idempotente de reembolso en Mercado Pago gestionado exclusivamente por el servidor.",
+      "type": "object",
+      "properties": {
+        "refundIntentId": { "type": "string", "maxLength": 128 },
+        "contractId": { "type": "string", "maxLength": 128 },
+        "paymentId": { "type": "string", "maxLength": 128 },
+        "mercadoPagoPaymentId": { "type": "string", "maxLength": 128 },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "maxLength": 40 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "adminUid": { "type": "string", "maxLength": 128 },
+        "adminEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["refundIntentId", "contractId", "paymentId", "amount", "status", "idempotencyKey"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Parámetros internos y bloqueo de inicialización administrativa gestionados exclusivamente por el servidor.",
+      "type": "object",
+      "properties": {
+        "locked": { "type": "boolean" },
+        "initializedByEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "initializedAt": { "type": "string", "format": "date-time" }
+      }
     }
   },
   "firestore": {
@@ -750,6 +813,14 @@
     "/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/PaymentAuditLog" },
       "description": "Auditoría inmutable de reembolsos y conciliaciones financieras ejecutadas en el servidor."
+    },
+    "/refundIntents/{refundIntentId}": {
+      "schema": { "$ref": "#/entities/RefundIntent" },
+      "description": "Control transaccional e idempotente de reembolsos hacia Mercado Pago (escritura exclusiva del servidor)."
+    },
+    "/systemConfig/{docId}": {
+      "schema": { "$ref": "#/entities/SystemConfig" },
+      "description": "Configuración interna de arranque y seguridad del servidor (sin acceso cliente)."
     }
   }
 }

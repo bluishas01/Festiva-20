@@ -15,6 +15,7 @@ interface EventOverviewPanelProps {
   statusLabels: Record<EventStatus, string>;
   confirmedSeats: number;
   uploadingCover: boolean;
+  deletingEvent?: boolean;
   onTriggerCoverUpload: () => void;
   onEditEvent: (ev: FestivaEvent) => void;
   onDeleteEvent: (evId: string) => void;
@@ -30,6 +31,7 @@ export const EventOverviewPanel: React.FC<EventOverviewPanelProps> = ({
   statusLabels,
   confirmedSeats,
   uploadingCover,
+  deletingEvent = false,
   onTriggerCoverUpload,
   onEditEvent,
   onDeleteEvent,
@@ -39,6 +41,12 @@ export const EventOverviewPanel: React.FC<EventOverviewPanelProps> = ({
   tasks,
   expenses,
 }) => {
+  const [confirmingDelete, setConfirmingDelete] = React.useState(false);
+
+  React.useEffect(() => {
+    setConfirmingDelete(false);
+  }, [selectedEvent.id]);
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
       <div className="lg:col-span-5 space-y-4">
@@ -96,25 +104,57 @@ export const EventOverviewPanel: React.FC<EventOverviewPanelProps> = ({
               </p>
             </div>
 
-            <div className="pt-3 flex items-center gap-2">
-              <FestivaButton
-                variant="secondary"
-                size="sm"
-                onClick={() => onEditEvent(selectedEvent)}
-                className="flex-1"
-              >
-                <Edit3 className="h-3.5 w-3.5" />
-                Editar evento
-              </FestivaButton>
-              <FestivaButton
-                variant="danger"
-                size="sm"
-                onClick={() => onDeleteEvent(selectedEvent.id)}
-                aria-label="Eliminar evento"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </FestivaButton>
-            </div>
+            {!confirmingDelete ? (
+              <div className="pt-3 flex items-center gap-2">
+                <FestivaButton
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => onEditEvent(selectedEvent)}
+                  className="flex-1"
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                  Editar evento
+                </FestivaButton>
+                <FestivaButton
+                  variant="danger"
+                  size="sm"
+                  disabled={deletingEvent}
+                  onClick={() => setConfirmingDelete(true)}
+                  aria-label="Eliminar evento"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </FestivaButton>
+              </div>
+            ) : (
+              <div className="pt-3 rounded-2xl border border-red-200 bg-red-50 p-3 space-y-2">
+                <p className="text-xs font-semibold text-red-900">
+                  ¿Eliminar "{selectedEvent.name}" junto con sus tareas, gastos, invitados e invitación?
+                </p>
+                <div className="flex items-center gap-2">
+                  <FestivaButton
+                    variant="ghost"
+                    size="sm"
+                    disabled={deletingEvent}
+                    onClick={() => setConfirmingDelete(false)}
+                    className="flex-1"
+                  >
+                    Cancelar
+                  </FestivaButton>
+                  <FestivaButton
+                    variant="danger"
+                    size="sm"
+                    disabled={deletingEvent}
+                    onClick={() => {
+                      setConfirmingDelete(false);
+                      onDeleteEvent(selectedEvent.id);
+                    }}
+                    className="flex-1"
+                  >
+                    {deletingEvent ? 'Eliminando...' : 'Confirmar'}
+                  </FestivaButton>
+                </div>
+              </div>
+            )}
           </div>
         </FestivaCard>
       </div>

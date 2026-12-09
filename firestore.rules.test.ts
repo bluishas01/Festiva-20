@@ -757,7 +757,7 @@ export function registerFirestoreRulesTestSuite() {
         })
       );
 
-      // Positive: Deepest update branch (Action 7: open dispute) & Action 5 (cancel with 10% platform fee split)
+      // Positive: Deepest update branch (Action 7: open dispute) & Action 5 rejects client-written financial split fields
       await assertSucceeds(
         updateDoc(doc(clientDb, 'contracts/ct_1'), {
           status: 'disputed',
@@ -765,15 +765,23 @@ export function registerFirestoreRulesTestSuite() {
           updatedAt: serverTimestamp(),
         })
       );
-      await assertSucceeds(
+      await assertFails(
         updateDoc(doc(clientDb, 'contracts/ct_1'), {
           status: 'cancelled',
-          cancellationReason: 'Cancelación de prueba conforme a política vigente.',
+          cancellationReason: 'Intento de cálculo financiero en cliente.',
           cancelledByRole: 'client',
           splitClientRefund: 3200,
           splitProviderPayout: 720,
           splitPlatformFee: 80,
           splitPolicyTier: '20% retenido · 10% comisión FESTIVA sobre cargo retenido',
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertSucceeds(
+        updateDoc(doc(clientDb, 'contracts/ct_1'), {
+          status: 'cancelled',
+          cancellationReason: 'Cancelación sin pagos previos conforme a contrato.',
+          cancelledByRole: 'client',
           updatedAt: serverTimestamp(),
         })
       );
@@ -1277,6 +1285,83 @@ export function registerFirestoreRulesTestSuite() {
           status: 'recorded',
           notes: '',
           createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      );
+
+      // Additional hardening checks: refundIntents, systemConfig, auditLog, categories slug immutability, paid-contract locks
+      await seedNamedDoc('refundIntents', 'ri_1', {
+        refundIntentId: 'ri_1',
+        contractId: 'ct_pay_1',
+        paymentId: 'pay_existing_1',
+        amount: 1000,
+        status: 'succeeded',
+        idempotencyKey: 'idem_ri_1',
+      });
+      await seedNamedDoc('systemConfig', 'bootstrap', { locked: true });
+      await seedNamedDoc('contracts', 'ct_paid_lock', {
+        folio: 'FST-2026-PAID99',
+        quoteId: 'quote_pay_1',
+        eventId: 'ev_pay_1',
+        clientId: 'client_1',
+        clientName: 'Ana López',
+        providerId: 'prov_1',
+        providerOwnerId: 'prov_owner_1',
+        providerBusinessName: 'Banquetes Sol',
+        serviceCategory: 'banquetes',
+        serviceDescription: 'Banquete 100 personas',
+        eventName: 'Evento Pagos',
+        eventDate: '2027-08-20',
+        eventLocation: 'Acámbaro, Guanajuato',
+        totalAmount: 10000,
+        depositAmount: 3000,
+        balanceAmount: 7000,
+        paidAmount: 3000,
+        pendingBalance: 7000,
+        currency: 'MXN',
+        commissionRate: 0.10,
+        commissionAmount: 1000,
+        cancellationPolicySummary: 'Política activa FESTIVA del 10% sobre cargos retenidos.',
+        termsAndObligations: 'Obligaciones generales de prestación de servicio.',
+        legalNotice: 'Aviso legal aplicable en México conforme al Código de Comercio.',
+        currentVersion: 1,
+        currentVersionId: 'ver_paid_1',
+        currentSha256: v1Sha,
+        integritySeal: fakeSeal('paid_v1'),
+        status: 'formalized',
+        clientAcceptedVersion: 1,
+        providerAcceptedVersion: 1,
+        generatedAtIso: '2026-12-06T12:00:00.000Z',
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      await assertFails(getDoc(doc(clientDb, 'refundIntents/ri_1')));
+      await assertSucceeds(getDoc(doc(superAdminDb, 'refundIntents/ri_1')));
+      await assertFails(setDoc(doc(superAdminDb, 'refundIntents/ri_forged'), { refundIntentId: 'ri_forged' }));
+      await assertFails(getDoc(doc(superAdminDb, 'systemConfig/bootstrap')));
+      await assertFails(getDoc(doc(superAdminDb, 'auditLog/aud_legacy')));
+      await assertFails(
+        setDoc(doc(clientDb, 'contractEvents/ce_forged_system'), {
+          contractId: 'ct_pay_1',
+          folio: 'FST-2026-PAY001',
+          clientId: 'client_1',
+          providerOwnerId: 'prov_owner_1',
+          versionNumber: 1,
+          eventType: 'formalized',
+          actorUid: 'client_1',
+          actorRole: 'system',
+          actorName: 'Sistema Falsificado',
+          summary: 'Intento de evento de sistema desde cliente',
+          documentSha256: v1Sha,
+          createdAt: serverTimestamp(),
+        })
+      );
+      await assertFails(
+        updateDoc(doc(clientDb, 'contracts/ct_paid_lock'), {
+          status: 'cancelled',
+          cancellationReason: 'Cancelación directa saltándose servidor',
+          cancelledByRole: 'client',
           updatedAt: serverTimestamp(),
         })
       );

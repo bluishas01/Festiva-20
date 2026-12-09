@@ -39,6 +39,7 @@ import {
   isValidSafeId,
   PaymentError,
   processMercadoPagoWebhook,
+  verifyMercadoPagoWebhookSignature,
   type MercadoPagoGateway,
   type PaymentRepository,
 } from './server/paymentEngine.ts';
@@ -450,41 +451,51 @@ export function mountPaymentRoutes(app: express.Express, deps: PaymentRouteDeps)
     }
   });
 
-  // Mercado Pago: Verified Webhook with Mandatory Fail-Closed Signature, API Lookup & Atomic Reconciliation
+  // Mercado Pago: Verified Webhook with Mandatory Fail-Closed Signature, Topic Filter, Contradiction Guard & Atomic Reconciliation
   app.post('/api/payments/mercado-pago/webhook', async (req: Request, res: Response) => {
     const signatureHeader = String(req.headers['x-signature'] || '');
     const requestId = String(req.headers['x-request-id'] || '');
     const queryData = req.query as Record<string, unknown>;
     const bodyObj = (req.body || {}) as Record<string, unknown>;
-    const rawId =
+    const rawQueryId =
       queryData['data.id'] ??
       (typeof queryData.data === 'object' && queryData.data !== null ? (queryData.data as Record<string, unknown>).id : undefined) ??
       queryData.id ??
-      queryData['data_id'] ??
-      (bodyObj as { data?: { id?: unknown } }).data?.id;
-    const paymentId = rawId != null ? String(rawId).trim() : '';
+      queryData['data_id'];
+    const rawBodyId = (bodyObj as { data?: { id?: unknown } }).data?.id;
+    const queryPaymentId = rawQueryId != null ? String(rawQueryId).trim() : '';
+    const bodyPaymentId = rawBodyId != null ? String(rawBodyId).trim() : '';
+    const paymentId = queryPaymentId || bodyPaymentId;
+    const rawTopic = bodyObj.type ?? queryData.topic ?? queryData.type;
+    const eventTopic = rawTopic != null && String(rawTopic).trim() !== '' ? String(rawTopic).trim() : undefined;
 
     const webhookSecret = deps.getWebhookSecret();
     const isProd = deps.isProduction();
 
-    // Fail closed if webhook secret is missing in production or active payment processing
-    if ((!webhookSecret || !webhookSecret.trim()) && isProd) {
-      res.status(500).json({ error: 'MERCADOPAGO_WEBHOOK_SECRET es obligatorio en producción.' });
-      return;
-    }
-
-    if (!paymentId) {
-      if (!webhookSecret || !webhookSecret.trim()) {
-        res.status(401).json({ error: 'MERCADOPAGO_WEBHOOK_SECRET no está configurado; webhook rechazado por seguridad.' });
-        return;
-      }
-      res.status(200).json({ received: true, ignored: 'Missing payment ID' });
+    // Fail closed immediately if webhook secret is missing
+    if (!webhookSecret || !webhookSecret.trim()) {
+      res.status(isProd ? 500 : 401).json({
+        error: isProd
+          ? 'MERCADOPAGO_WEBHOOK_SECRET es obligatorio en producción.'
+          : 'MERCADOPAGO_WEBHOOK_SECRET no está configurado; webhook rechazado por seguridad.',
+      });
       return;
     }
 
     const repo = deps.getRepo();
     const gateway = deps.getGateway();
     if (!repo || !gateway) {
+      const sigCheck = verifyMercadoPagoWebhookSignature({
+        signatureHeader,
+        requestId,
+        paymentId,
+        webhookSecret,
+        isProduction: isProd,
+      });
+      if (!sigCheck.valid) {
+        res.status(sigCheck.statusCode).json({ error: sigCheck.error });
+        return;
+      }
       res.status(503).json({ error: 'Servidor de conciliación o credenciales de Mercado Pago no configurados.' });
       return;
     }
@@ -494,6 +505,8 @@ export function mountPaymentRoutes(app: express.Express, deps: PaymentRouteDeps)
         repo,
         gateway,
         paymentId,
+        bodyPaymentId: bodyPaymentId || undefined,
+        eventTopic,
         signatureHeader,
         requestId,
         webhookSecret,

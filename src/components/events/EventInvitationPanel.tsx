@@ -23,6 +23,8 @@ interface EventInvitationPanelProps {
   inviteCopied: boolean;
   inviteUrl: string;
   rsvps: InvitationRsvp[];
+  publishingInvite?: boolean;
+  busyRsvpId?: string | null;
   onChangeTheme: (v: InviteTheme) => void;
   onChangeMessage: (v: string) => void;
   onChangeRsvpEnabled: (v: boolean) => void;
@@ -40,6 +42,8 @@ export const EventInvitationPanel: React.FC<EventInvitationPanelProps> = ({
   inviteCopied,
   inviteUrl,
   rsvps,
+  publishingInvite = false,
+  busyRsvpId = null,
   onChangeTheme,
   onChangeMessage,
   onChangeRsvpEnabled,
@@ -92,8 +96,8 @@ export const EventInvitationPanel: React.FC<EventInvitationPanelProps> = ({
           </p>
         )}
 
-        <FestivaButton type="submit" variant="primary" className="w-full">
-          Guardar y publicar invitación
+        <FestivaButton type="submit" variant="primary" disabled={publishingInvite} className="w-full">
+          {publishingInvite ? 'Guardando invitación...' : 'Guardar y publicar invitación'}
         </FestivaButton>
 
         <div className="pt-3 border-t border-[#E5D7D3] flex flex-wrap gap-2">
@@ -167,9 +171,10 @@ export const EventInvitationPanel: React.FC<EventInvitationPanelProps> = ({
                     type="button"
                     variant="secondary"
                     size="sm"
+                    disabled={busyRsvpId === r.id}
                     onClick={() => onImportRsvpAsGuest(r)}
                   >
-                    Pasar a lista de invitados
+                    {busyRsvpId === r.id ? 'Importando...' : 'Pasar a lista de invitados'}
                   </FestivaButton>
                 </li>
               ))}

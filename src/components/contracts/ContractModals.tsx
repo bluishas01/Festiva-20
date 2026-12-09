@@ -238,7 +238,6 @@ interface CancelContractModalProps {
   cancelPreview: CancellationSplitResult | null;
   calculatingSplit: boolean;
   submittingCancel: boolean;
-  onChangeCoveredAmount: (v: number) => void;
   onChangeForceMajeure: (v: boolean) => void;
   onChangeReason: (v: string) => void;
   onSubmit: (e: React.FormEvent) => void;
@@ -254,7 +253,6 @@ export const CancelContractModal: React.FC<CancelContractModalProps> = ({
   cancelPreview,
   calculatingSplit,
   submittingCancel,
-  onChangeCoveredAmount,
   onChangeForceMajeure,
   onChangeReason,
   onSubmit,
@@ -284,17 +282,16 @@ export const CancelContractModal: React.FC<CancelContractModalProps> = ({
         </div>
 
         <form onSubmit={onSubmit} className="space-y-3.5 text-xs">
-          <div>
-            <label className="block font-bold text-[#1F1112] mb-1">Monto cubierto / pagado base (MXN)</label>
-            <input
-              type="number"
-              min={0}
-              max={contract.totalAmount}
-              step="0.01"
-              value={cancelCoveredAmount}
-              onChange={(e) => onChangeCoveredAmount(Number(e.target.value))}
-              className={`${festivaInputClass} font-mono text-xs tabular-nums`}
-            />
+          <div className="rounded-xl border border-[#E5D7D3] bg-[#FAF7F5] px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div>
+              <p className="font-bold text-[#1F1112]">Monto pagado verificado (base de cálculo)</p>
+              <p className="text-[11px] text-[#6E5A58]">
+                Calculado automáticamente por el servidor según los pagos acreditados.
+              </p>
+            </div>
+            <span className="font-mono text-sm font-extrabold text-[#1F1112] tabular-nums">
+              {formatMoneyMXN(cancelCoveredAmount)}
+            </span>
           </div>
 
           <label className="flex items-center gap-2.5 rounded-xl border border-[#E5D7D3] bg-[#FAF7F5] p-3 cursor-pointer text-[#1F1112]">

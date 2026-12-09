@@ -20,6 +20,8 @@ interface EventTasksPanelProps {
   taskPriority: TaskPriority;
   taskDueDate: string;
   taskTimeSlot: string;
+  savingTask?: boolean;
+  busyTaskId?: string | null;
   onChangeTitle: (v: string) => void;
   onChangePhase: (v: TaskPhase) => void;
   onChangePriority: (v: TaskPriority) => void;
@@ -37,6 +39,8 @@ export const EventTasksPanel: React.FC<EventTasksPanelProps> = ({
   taskPriority,
   taskDueDate,
   taskTimeSlot,
+  savingTask = false,
+  busyTaskId = null,
   onChangeTitle,
   onChangePhase,
   onChangePriority,
@@ -113,8 +117,8 @@ export const EventTasksPanel: React.FC<EventTasksPanelProps> = ({
             />
           </div>
         )}
-        <FestivaButton type="submit" variant="primary" className="w-full">
-          Agregar al plan
+        <FestivaButton type="submit" variant="primary" disabled={savingTask} className="w-full">
+          {savingTask ? 'Agregando...' : 'Agregar al plan'}
         </FestivaButton>
       </form>
 
@@ -131,8 +135,9 @@ export const EventTasksPanel: React.FC<EventTasksPanelProps> = ({
                 <li key={t.id} className="py-3 flex items-center justify-between gap-3">
                   <button
                     type="button"
+                    disabled={busyTaskId === t.id}
                     onClick={() => onToggleTask(t)}
-                    className="flex items-center gap-3 text-left flex-1 min-w-0"
+                    className="flex items-center gap-3 text-left flex-1 min-w-0 disabled:opacity-50"
                   >
                     <span
                       className={`flex h-5 w-5 items-center justify-center rounded border shrink-0 ${
@@ -152,8 +157,9 @@ export const EventTasksPanel: React.FC<EventTasksPanelProps> = ({
                   </button>
                   <button
                     type="button"
+                    disabled={busyTaskId === t.id}
                     onClick={() => onDeleteTask(t.id)}
-                    className="p-2 text-[#6E5A58] hover:text-red-700"
+                    className="p-2 text-[#6E5A58] hover:text-red-700 disabled:opacity-50"
                     aria-label="Eliminar tarea"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -183,8 +189,9 @@ export const EventTasksPanel: React.FC<EventTasksPanelProps> = ({
                   </div>
                   <button
                     type="button"
+                    disabled={busyTaskId === t.id}
                     onClick={() => onDeleteTask(t.id)}
-                    className="p-2 text-[#6E5A58] hover:text-red-700"
+                    className="p-2 text-[#6E5A58] hover:text-red-700 disabled:opacity-50"
                     aria-label="Eliminar actividad"
                   >
                     <Trash2 className="h-4 w-4" />

@@ -423,13 +423,33 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
       !userAlreadyAcceptedCurrent &&
       selectedContract.status !== 'draft' &&
       selectedContract.status !== 'cancelled' &&
+      selectedContract.status !== 'completed' &&
+      selectedContract.status !== 'disputed'
+  );
+
+  const canAmendCurrent = Boolean(
+    selectedContract &&
+      userPartyRole &&
+      selectedContract.status !== 'formalized' &&
+      selectedContract.status !== 'cancelled' &&
+      selectedContract.status !== 'completed' &&
+      !hasFirstAcceptanceOnCurrent &&
+      (selectedContract.paidAmount ?? 0) <= 0 &&
+      !selectedContract.financialIncident &&
+      !selectedContract.activePaymentId
+  );
+
+  const canCancelCurrent = Boolean(
+    selectedContract &&
+      userPartyRole &&
+      selectedContract.status !== 'cancelled' &&
       selectedContract.status !== 'completed'
   );
 
   const actorDisplayName = profile?.displayName || user?.displayName || user?.email || 'Usuario FESTIVA';
 
   async function handleGenerateFromExistingQuote(q: Quote) {
-    if (!user) return;
+    if (!user || generatingMissingId === q.id) return;
     setGeneratingMissingId(q.id);
     setErrorMsg(null);
     setNotice(null);
@@ -461,7 +481,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
   }
 
   async function handleRepairVersion() {
-    if (!user || !selectedContract) return;
+    if (!user || !selectedContract || repairingVersion) return;
     setRepairingVersion(true);
     setErrorMsg(null);
     try {
@@ -482,7 +502,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
 
   async function handleSubmitAcceptance(e: React.FormEvent) {
     e.preventDefault();
-    if (!user || !selectedContract || !activeVersionObj || !userPartyRole) return;
+    if (!user || !selectedContract || !activeVersionObj || !userPartyRole || submittingAcceptance) return;
     if (!checkboxAck) {
       setErrorMsg('Debes aceptar los términos y condiciones de contratación para continuar.');
       return;
@@ -518,6 +538,12 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
 
   function openAmendModal() {
     if (!selectedContract) return;
+    if (!canAmendCurrent) {
+      setErrorMsg(
+        'No es posible modificar las condiciones de este contrato porque ya cuenta con aceptación, pagos verificados, una sesión de pago activa o una incidencia financiera.'
+      );
+      return;
+    }
     setAmendSummary('');
     setAmendDesc(selectedContract.serviceDescription);
     setAmendDate(selectedContract.eventDate);
@@ -533,7 +559,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
 
   async function handleSubmitAmendment(e: React.FormEvent) {
     e.preventDefault();
-    if (!user || !selectedContract || !userPartyRole) return;
+    if (!user || !selectedContract || !userPartyRole || submittingAmend) return;
     if (amendSummary.trim().length < 3) {
       setErrorMsg('Describe brevemente el motivo del cambio para emitir la nueva versión.');
       return;
@@ -573,18 +599,14 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
   function openCancelModal() {
     if (!selectedContract) return;
     setCancelReason('');
-    setCancelCoveredAmount(
-      selectedContract.paidAmount && selectedContract.paidAmount > 0
-        ? selectedContract.paidAmount
-        : selectedContract.depositAmount
-    );
+    setCancelCoveredAmount(Math.max(0, Number(selectedContract.paidAmount) || 0));
     setCancelForceMajeure(false);
     setShowCancelModal(true);
   }
 
   async function handleConfirmCancel(e: React.FormEvent) {
     e.preventDefault();
-    if (!user || !selectedContract || !userPartyRole) return;
+    if (!user || !selectedContract || !userPartyRole || submittingCancel) return;
     if (cancelReason.trim().length < 4) {
       setErrorMsg('Indica el motivo de cancelación (mínimo 4 caracteres).');
       return;
@@ -603,7 +625,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
       });
       setShowCancelModal(false);
       setNotice(
-        `Contrato cancelado. Desglose registrado — Cliente: ${formatMoneyMXN(split.splitClientRefund)} · Proveedor: ${formatMoneyMXN(split.splitProviderPayout)} · Plataforma FESTIVA: ${formatMoneyMXN(split.splitPlatformFee)}.`
+        `Contrato cancelado. Liquidación autoritativa — Cliente: ${formatMoneyMXN(split.splitClientRefund)} · Proveedor: ${formatMoneyMXN(split.splitProviderPayout)} · Plataforma FESTIVA: ${formatMoneyMXN(split.splitPlatformFee)}.`
       );
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'No se pudo cancelar el contrato.');
@@ -613,7 +635,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
   }
 
   async function handleDownloadPdf() {
-    if (!selectedContract) return;
+    if (!selectedContract || downloadingPdf) return;
     setDownloadingPdf(true);
     setErrorMsg(null);
     try {
@@ -634,7 +656,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
   }
 
   async function handleVerifyIntegrity() {
-    if (!selectedContract || !activeVersionObj) return;
+    if (!selectedContract || !activeVersionObj || verifyingIntegrity) return;
     setVerifyingIntegrity(true);
     setErrorMsg(null);
     try {
@@ -1023,7 +1045,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                         size="sm"
                         disabled={lifecycleBusy}
                         onClick={async () => {
-                          if (!user) return;
+                          if (!user || lifecycleBusy) return;
                           setLifecycleBusy(true);
                           setErrorMsg(null);
                           try {
@@ -1045,42 +1067,40 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                       </FestivaButton>
                     )}
 
-                    {/* Secondary Lifecycle Actions: Only visible if contract is not yet finalized, cancelled or completed, and no acceptance has locked it */}
-                    {!(
-                      selectedContract.status === 'formalized' ||
-                      selectedContract.status === 'cancelled' ||
-                      selectedContract.status === 'completed' ||
-                      hasFirstAcceptanceOnCurrent
-                    ) && (
+                    {/* Secondary Lifecycle Actions: Amend only before acceptances/payments; Cancel available for any non-closed contract */}
+                    {(canAmendCurrent || canCancelCurrent) && (
                       <div className="flex flex-wrap items-center gap-2">
-                        <FestivaButton
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          onClick={openAmendModal}
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                          Modificar condiciones
-                        </FestivaButton>
-                        <FestivaButton
-                          type="button"
-                          variant="danger"
-                          size="sm"
-                          onClick={openCancelModal}
-                        >
-                          <XCircle className="h-3.5 w-3.5" />
-                          Cancelar contrato
-                        </FestivaButton>
+                        {canAmendCurrent && (
+                          <FestivaButton
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={openAmendModal}
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                            Modificar condiciones
+                          </FestivaButton>
+                        )}
+                        {canCancelCurrent && (
+                          <FestivaButton
+                            type="button"
+                            variant="danger"
+                            size="sm"
+                            onClick={openCancelModal}
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                            Cancelar contrato
+                          </FestivaButton>
+                        )}
                       </div>
                     )}
 
-
-                    {selectedContract.status === 'formalized' && userPartyRole && (
+                    {selectedContract.status === 'formalized' && userPartyRole && !selectedContract.financialIncident && (
                       <button
                         type="button"
                         disabled={lifecycleBusy}
                         onClick={async () => {
-                          if (!user) return;
+                          if (!user || lifecycleBusy) return;
                           setLifecycleBusy(true);
                           setErrorMsg(null);
                           try {
@@ -1609,7 +1629,6 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
         cancelPreview={cancelPreview}
         calculatingSplit={calculatingSplit}
         submittingCancel={submittingCancel}
-        onChangeCoveredAmount={setCancelCoveredAmount}
         onChangeForceMajeure={setCancelForceMajeure}
         onChangeReason={setCancelReason}
         onSubmit={handleConfirmCancel}
@@ -1625,7 +1644,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
         onChangeReason={setDisputeReason}
         onClose={() => setShowDisputeModal(false)}
         onConfirmDispute={async () => {
-          if (!selectedContract || !user || !userPartyRole) return;
+          if (!selectedContract || !user || !userPartyRole || lifecycleBusy) return;
           setLifecycleBusy(true);
           setErrorMsg(null);
           try {

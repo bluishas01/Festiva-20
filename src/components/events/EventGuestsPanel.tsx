@@ -20,6 +20,10 @@ interface EventGuestsPanelProps {
   tableName: string;
   tableCapacity: number;
   tableZone: string;
+  savingGuest?: boolean;
+  busyGuestId?: string | null;
+  savingTable?: boolean;
+  busyTableId?: string | null;
   onChangeGuestName: (v: string) => void;
   onChangeGuestPhone: (v: string) => void;
   onChangeGuestGroup: (v: string) => void;
@@ -31,6 +35,7 @@ interface EventGuestsPanelProps {
   onAddTable: (e: React.FormEvent) => void;
   onUpdateGuest: (guestId: string, patch: Partial<EventGuest>) => void;
   onDeleteGuest: (guestId: string) => void;
+  onDeleteTable: (tableId: string) => void;
   onExportGuestsCSV: () => void;
 }
 
@@ -46,6 +51,10 @@ export const EventGuestsPanel: React.FC<EventGuestsPanelProps> = ({
   tableName,
   tableCapacity,
   tableZone,
+  savingGuest = false,
+  busyGuestId = null,
+  savingTable = false,
+  busyTableId = null,
   onChangeGuestName,
   onChangeGuestPhone,
   onChangeGuestGroup,
@@ -57,6 +66,7 @@ export const EventGuestsPanel: React.FC<EventGuestsPanelProps> = ({
   onAddTable,
   onUpdateGuest,
   onDeleteGuest,
+  onDeleteTable,
   onExportGuestsCSV,
 }) => {
   return (
@@ -110,8 +120,8 @@ export const EventGuestsPanel: React.FC<EventGuestsPanelProps> = ({
                 className={`${festivaInputClass} tabular-nums`}
               />
             </div>
-            <FestivaButton type="submit" variant="primary" className="w-full">
-              Agregar invitado
+            <FestivaButton type="submit" variant="primary" disabled={savingGuest} className="w-full">
+              {savingGuest ? 'Agregando...' : 'Agregar invitado'}
             </FestivaButton>
           </form>
 
@@ -145,8 +155,8 @@ export const EventGuestsPanel: React.FC<EventGuestsPanelProps> = ({
                 className={festivaInputClass}
               />
             </div>
-            <FestivaButton type="submit" variant="secondary" className="w-full">
-              Crear mesa
+            <FestivaButton type="submit" variant="secondary" disabled={savingTable} className="w-full">
+              {savingTable ? 'Creando mesa...' : 'Crear mesa'}
             </FestivaButton>
 
             {tables.length > 0 && (
@@ -157,9 +167,20 @@ export const EventGuestsPanel: React.FC<EventGuestsPanelProps> = ({
                     .reduce((s, g) => s + 1 + g.companions, 0);
                   return (
                     <div key={tbl.id} className="rounded-xl border border-[#E5D7D3] bg-[#FAF7F5] p-2.5 text-xs">
-                      <div className="flex items-center justify-between font-semibold text-[#1F1112]">
-                        <span>{tbl.name}</span>
-                        <span className="font-mono tabular-nums">{assignedSeats}/{tbl.capacity}</span>
+                      <div className="flex items-center justify-between gap-2 font-semibold text-[#1F1112]">
+                        <span className="truncate">{tbl.name}{tbl.zone ? ` · ${tbl.zone}` : ''}</span>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="font-mono tabular-nums">{assignedSeats}/{tbl.capacity}</span>
+                          <button
+                            type="button"
+                            disabled={busyTableId === tbl.id}
+                            onClick={() => onDeleteTable(tbl.id)}
+                            className="p-1 text-[#6E5A58] hover:text-red-700 disabled:opacity-50"
+                            aria-label={`Eliminar mesa ${tbl.name}`}
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -204,8 +225,9 @@ export const EventGuestsPanel: React.FC<EventGuestsPanelProps> = ({
                       <td className="py-2.5 pr-3">
                         <select
                           value={g.rsvpStatus}
+                          disabled={busyGuestId === g.id}
                           onChange={(e) => onUpdateGuest(g.id, { rsvpStatus: e.target.value as EventGuest['rsvpStatus'] })}
-                          className="rounded-lg border border-[#E5D7D3] bg-white px-2 py-1 text-xs text-[#1F1112]"
+                          className="rounded-lg border border-[#E5D7D3] bg-white px-2 py-1 text-xs text-[#1F1112] disabled:opacity-50"
                         >
                           <option value="pending">Pendiente</option>
                           <option value="confirmed">Confirmado</option>
@@ -215,6 +237,7 @@ export const EventGuestsPanel: React.FC<EventGuestsPanelProps> = ({
                       <td className="py-2.5 pr-3">
                         <select
                           value={g.tableId || ''}
+                          disabled={busyGuestId === g.id}
                           onChange={(e) => {
                             const tbl = tables.find((t) => t.id === e.target.value);
                             onUpdateGuest(g.id, {
@@ -222,7 +245,7 @@ export const EventGuestsPanel: React.FC<EventGuestsPanelProps> = ({
                               tableName: tbl?.name || '',
                             });
                           }}
-                          className="rounded-lg border border-[#E5D7D3] bg-white px-2 py-1 text-xs text-[#1F1112]"
+                          className="rounded-lg border border-[#E5D7D3] bg-white px-2 py-1 text-xs text-[#1F1112] disabled:opacity-50"
                         >
                           <option value="">Sin asignar</option>
                           {tables.map((t) => (
@@ -233,8 +256,9 @@ export const EventGuestsPanel: React.FC<EventGuestsPanelProps> = ({
                       <td className="py-2.5 pr-3">
                         <button
                           type="button"
+                          disabled={busyGuestId === g.id}
                           onClick={() => onUpdateGuest(g.id, { checkedIn: !g.checkedIn })}
-                          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold disabled:opacity-50 ${
                             g.checkedIn ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-[#F2EAE7] text-[#6E5A58]'
                           }`}
                         >
@@ -244,8 +268,9 @@ export const EventGuestsPanel: React.FC<EventGuestsPanelProps> = ({
                       <td className="py-2.5 text-right">
                         <button
                           type="button"
+                          disabled={busyGuestId === g.id}
                           onClick={() => onDeleteGuest(g.id)}
-                          className="p-1.5 text-[#6E5A58] hover:text-red-700"
+                          className="p-1.5 text-[#6E5A58] hover:text-red-700 disabled:opacity-50"
                           aria-label="Eliminar invitado"
                         >
                           <Trash2 className="h-3.5 w-3.5" />

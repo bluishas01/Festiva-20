@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { deleteDoc, doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { CheckCircle2, XCircle, Briefcase, ArrowRightLeft, FileCheck2 } from 'lucide-react';
 import { db } from '../lib/firebase';
@@ -76,23 +76,29 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
   const [actionError, setActionError] = useState<string | null>(null);
   const [lastContractId, setLastContractId] = useState<string | null>(null);
   const [hiringQuoteId, setHiringQuoteId] = useState<string | null>(null);
+  const [busyQuoteId, setBusyQuoteId] = useState<string | null>(null);
   const [generatingContractForId, setGeneratingContractForId] = useState<string | null>(null);
+  const cleanedExpiredIdsRef = useRef<Set<string>>(new Set());
 
   // Auto-delete expired quote requests automatically (client only)
   useEffect(() => {
     if (!user || viewerRole !== 'client') return;
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = new Date().toLocaleDateString('en-CA');
     const expiredList = quotes.filter((q) => {
       if (q.status === 'hired' || q.clientId !== user.uid) return false;
       return Boolean(q.validUntil && q.validUntil < todayIso);
     });
     for (const exp of expiredList) {
-      deleteDoc(doc(db, 'quotes', exp.id)).catch(() => {});
+      if (cleanedExpiredIdsRef.current.has(exp.id)) continue;
+      cleanedExpiredIdsRef.current.add(exp.id);
+      deleteDoc(doc(db, 'quotes', exp.id)).catch(() => {
+        cleanedExpiredIdsRef.current.delete(exp.id);
+      });
     }
   }, [quotes, user, viewerRole]);
 
   const roleQuotes = useMemo(() => {
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = new Date().toLocaleDateString('en-CA');
     return quotes.filter((q) => {
       if (!user) return false;
       if (viewerRole === 'provider') {
@@ -124,10 +130,11 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
   }
 
   async function handleUpdateQuoteStatus(q: Quote, nextStatus: QuoteStatus) {
-    if (!user) return;
+    if (!user || busyQuoteId === q.id || hiringQuoteId === q.id) return;
     setActionNotice(null);
     setActionError(null);
     setLastContractId(null);
+    setBusyQuoteId(q.id);
     if (nextStatus === 'hired') {
       setHiringQuoteId(q.id);
     }
@@ -224,12 +231,13 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'No pudimos actualizar esta cotización.');
     } finally {
+      setBusyQuoteId(null);
       setHiringQuoteId(null);
     }
   }
 
   async function handleGenerateMissingContract(q: Quote) {
-    if (!user) return;
+    if (!user || generatingContractForId === q.id) return;
     setGeneratingContractForId(q.id);
     setActionNotice(null);
     setActionError(null);
@@ -505,8 +513,13 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
                   )}
 
                   {viewerRole === 'client' && q.status === 'requested' && (
-                    <FestivaButton variant="danger" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'cancelled')}>
-                      Cancelar
+                    <FestivaButton
+                      variant="danger"
+                      size="sm"
+                      disabled={busyQuoteId === q.id || hiringQuoteId === q.id}
+                      onClick={() => handleUpdateQuoteStatus(q, 'cancelled')}
+                    >
+                      {busyQuoteId === q.id ? 'Cancelando...' : 'Cancelar'}
                     </FestivaButton>
                   )}
 
@@ -515,7 +528,7 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
                       <FestivaButton
                         variant="primary"
                         size="sm"
-                        disabled={hiringQuoteId === q.id}
+                        disabled={busyQuoteId === q.id || hiringQuoteId === q.id}
                         onClick={() => handleUpdateQuoteStatus(q, 'hired')}
                       >
                         <Briefcase className="h-3.5 w-3.5" />
@@ -524,7 +537,7 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
                       <FestivaButton
                         variant="secondary"
                         size="sm"
-                        disabled={hiringQuoteId === q.id}
+                        disabled={busyQuoteId === q.id || hiringQuoteId === q.id}
                         onClick={() => handleUpdateQuoteStatus(q, 'accepted')}
                       >
                         <CheckCircle2 className="h-3.5 w-3.5 text-[#2E7D32]" />
@@ -533,7 +546,7 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
                       <FestivaButton
                         variant="danger"
                         size="sm"
-                        disabled={hiringQuoteId === q.id}
+                        disabled={busyQuoteId === q.id || hiringQuoteId === q.id}
                         onClick={() => handleUpdateQuoteStatus(q, 'rejected')}
                       >
                         <XCircle className="h-3.5 w-3.5" />
@@ -546,7 +559,7 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
                     <FestivaButton
                       variant="primary"
                       size="sm"
-                      disabled={hiringQuoteId === q.id}
+                      disabled={busyQuoteId === q.id || hiringQuoteId === q.id}
                       onClick={() => handleUpdateQuoteStatus(q, 'hired')}
                     >
                       <Briefcase className="h-3.5 w-3.5" />

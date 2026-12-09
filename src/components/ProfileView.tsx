@@ -49,6 +49,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [stateName, setStateName] = useState(profile?.state || '');
   const [accountType, setAccountType] = useState<AccountType>(profile?.accountType || 'client');
   const [saving, setSaving] = useState(false);
+  const [sendingReset, setSendingReset] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [switchingProvider, setSwitchingProvider] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -73,7 +74,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const handleAvatarSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || !user) return;
+    if (!file || !user || uploadingPhoto) return;
     setPhotoError(null);
     setMessage(null);
     setUploadingPhoto(true);
@@ -93,6 +94,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   };
 
   const handleRemoveAvatar = async () => {
+    if (uploadingPhoto) return;
     setPhotoError(null);
     setMessage(null);
     setUploadingPhoto(true);
@@ -108,6 +110,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving || uploadingPhoto) return;
     setSaving(true);
     setMessage(null);
     setSaveError(null);
@@ -128,7 +131,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   };
 
   const handleResetPassword = async () => {
-    if (!user?.email) return;
+    if (!user?.email || sendingReset) return;
+    setSendingReset(true);
     setSaveError(null);
     setMessage(null);
     try {
@@ -138,6 +142,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       setSaveError(
         err instanceof Error ? err.message : 'No pudimos enviar el correo para cambiar tu contraseña.'
       );
+    } finally {
+      setSendingReset(false);
     }
   };
 
@@ -331,9 +337,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <Save className="h-4 w-4" />
                   {saving ? 'Guardando...' : 'Guardar'}
                 </FestivaButton>
-                <FestivaButton type="button" variant="ghost" size="md" onClick={handleResetPassword}>
+                <FestivaButton type="button" variant="ghost" size="md" disabled={sendingReset} onClick={handleResetPassword}>
                   <KeyRound className="h-3.5 w-3.5 text-[#6E5A58]" />
-                  Cambiar contraseña
+                  {sendingReset ? 'Enviando correo...' : 'Cambiar contraseña'}
                 </FestivaButton>
               </div>
             </form>

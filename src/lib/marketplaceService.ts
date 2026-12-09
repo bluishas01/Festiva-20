@@ -342,10 +342,7 @@ export function buildListingPayload(
     }
   }
 
-  const numericPrice =
-    input.pricingType === 'custom_quote'
-      ? Math.max(0, Math.min(10000000, Number(input.price) || 0))
-      : Math.max(0, Math.min(10000000, Number(input.price) || 0));
+  const numericPrice = Math.max(0, Math.min(10000000, Number(input.price) || 0));
 
   return {
     listingId,

@@ -1154,4 +1154,39 @@ describe('FESTIVA Auditoría y Seguridad de Pagos (PRUEBA 1..17)', () => {
       );
     });
   });
+
+  it('PRUEBA 18: Webhook /api/payments/mercado-pago/webhook rechaza payloads vacíos sin firma (401), filtra topics no payment y rechaza IDs contradictorios (400)', async () => {
+    await h.withServer(async (baseUrl) => {
+      // 1) Payload vacío sin firma debe fallar cerrado 401 (no devolver 200)
+      const emptyUnsigned = await fetch(`${baseUrl}/api/payments/mercado-pago/webhook`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      assert.equal(emptyUnsigned.status, 401);
+
+      // 2) Topic no 'payment' (ej. merchant_order) con firma HMAC válida se ignora sin consultar getPayment
+      const nonPaymentRes = await fetch(`${baseUrl}/api/payments/mercado-pago/webhook?data.id=mo_555`, {
+        method: 'POST',
+        headers: { ...h.signWebhook('mo_555', 'req-18-mo'), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'merchant_order', data: { id: 'mo_555' } }),
+      });
+      assert.equal(nonPaymentRes.status, 200);
+      const nonPaymentBody = (await nonPaymentRes.json()) as Record<string, unknown>;
+      assert.equal(nonPaymentBody.ignored, true);
+      assert.equal(nonPaymentBody.reason, 'unsupported_topic');
+      assert.equal(h.gateway.paymentLookupCalls.length, 0);
+
+      // 3) query data.id != body.data.id con firma válida debe rechazarse como contradictorio (400)
+      const contradictionRes = await fetch(`${baseUrl}/api/payments/mercado-pago/webhook?data.id=90018`, {
+        method: 'POST',
+        headers: { ...h.signWebhook('90018', 'req-18-diff'), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'payment', data: { id: '99999' } }),
+      });
+      assert.equal(contradictionRes.status, 400);
+      const contradictionBody = (await contradictionRes.json()) as Record<string, unknown>;
+      assert.equal(contradictionBody.code, 'CONTRADICTORY_WEBHOOK_PAYLOAD');
+      assert.equal(h.gateway.paymentLookupCalls.length, 0);
+    });
+  });
 });

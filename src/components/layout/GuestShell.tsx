@@ -21,6 +21,8 @@ export const EmailVerificationGate: React.FC<EmailVerificationGateProps> = ({
   onLogout,
 }) => {
   const [verifyMsg, setVerifyMsg] = useState<string | null>(null);
+  const [checkingVerification, setCheckingVerification] = useState(false);
+  const [resendingEmail, setResendingEmail] = useState(false);
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-[#FAF7F5] p-6">
@@ -48,27 +50,39 @@ export const EmailVerificationGate: React.FC<EmailVerificationGateProps> = ({
             <FestivaButton
               variant="primary"
               size="lg"
+              disabled={checkingVerification || resendingEmail}
               onClick={async () => {
-                const ok = await onRefreshVerification();
-                if (!ok) setVerifyMsg('Todavía no vemos la confirmación. Checa tu bandeja o correo no deseado.');
+                if (checkingVerification) return;
+                setCheckingVerification(true);
+                try {
+                  const ok = await onRefreshVerification();
+                  if (!ok) setVerifyMsg('Todavía no vemos la confirmación. Checa tu bandeja o correo no deseado.');
+                } finally {
+                  setCheckingVerification(false);
+                }
               }}
               className="w-full"
             >
-              Ya lo confirmé
+              {checkingVerification ? 'Verificando...' : 'Ya lo confirmé'}
             </FestivaButton>
             <FestivaButton
               variant="secondary"
+              disabled={checkingVerification || resendingEmail}
               onClick={async () => {
+                if (resendingEmail) return;
+                setResendingEmail(true);
                 try {
                   await onResendVerification();
                   setVerifyMsg('Te lo volvimos a enviar.');
                 } catch {
                   setVerifyMsg('Espera un momento antes de solicitar otro correo de verificación.');
+                } finally {
+                  setResendingEmail(false);
                 }
               }}
               className="w-full"
             >
-              Enviar de nuevo
+              {resendingEmail ? 'Reenviando...' : 'Enviar de nuevo'}
             </FestivaButton>
             <button
               type="button"

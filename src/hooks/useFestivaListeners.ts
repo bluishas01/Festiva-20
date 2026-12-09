@@ -70,9 +70,26 @@ export function useFestivaListeners({
     };
   }, [retryNonce]);
 
+  const userUid = user?.uid || null;
+  const userEmailVerified = Boolean(user?.emailVerified);
+
+  // Keep selectedEventId synced with loaded events without re-subscribing listeners
+  useEffect(() => {
+    if (!userUid || !userEmailVerified) return;
+    if (events.length === 0) {
+      if (selectedEventId !== null) {
+        onSelectEventId(null);
+      }
+      return;
+    }
+    if (!selectedEventId || !events.some((ev) => ev.id === selectedEventId)) {
+      onSelectEventId(events[0].id);
+    }
+  }, [events, selectedEventId, onSelectEventId, userUid, userEmailVerified]);
+
   // Authenticated user real-time Firestore listeners
   useEffect(() => {
-    if (!user || !user.emailVerified) {
+    if (!userUid || !userEmailVerified) {
       setEvents([]);
       setEventsLoading(false);
       setClientQuotes([]);
@@ -89,14 +106,11 @@ export function useFestivaListeners({
     setListenerError(null);
 
     const unsubEvents = onSnapshot(
-      query(collection(db, 'events'), where('ownerId', '==', user.uid), limit(100)),
+      query(collection(db, 'events'), where('ownerId', '==', userUid), limit(100)),
       (snap) => {
         const list = snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FestivaEvent, 'id'>) }));
         setEvents(list);
         setEventsLoading(false);
-        if (list.length > 0 && !selectedEventId) {
-          onSelectEventId(list[0].id);
-        }
       },
       (err) => {
         setEventsLoading(false);
@@ -106,7 +120,7 @@ export function useFestivaListeners({
     );
 
     const unsubClientQuotes = onSnapshot(
-      query(collection(db, 'quotes'), where('clientId', '==', user.uid), limit(150)),
+      query(collection(db, 'quotes'), where('clientId', '==', userUid), limit(150)),
       (snap) => {
         setClientQuotes(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Quote, 'id'>) })));
       },
@@ -117,7 +131,7 @@ export function useFestivaListeners({
     );
 
     const unsubProvQuotes = onSnapshot(
-      query(collection(db, 'quotes'), where('providerOwnerId', '==', user.uid), limit(150)),
+      query(collection(db, 'quotes'), where('providerOwnerId', '==', userUid), limit(150)),
       (snap) => {
         setProviderQuotes(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Quote, 'id'>) })));
       },
@@ -125,7 +139,7 @@ export function useFestivaListeners({
     );
 
     const unsubMyProv = onSnapshot(
-      query(collection(db, 'providers'), where('ownerId', '==', user.uid), limit(5)),
+      query(collection(db, 'providers'), where('ownerId', '==', userUid), limit(5)),
       (snap) => {
         if (!snap.empty) {
           const d = snap.docs[0];
@@ -138,7 +152,7 @@ export function useFestivaListeners({
     );
 
     const unsubNotifs = onSnapshot(
-      query(collection(db, 'notifications'), where('userId', '==', user.uid), limit(100)),
+      query(collection(db, 'notifications'), where('userId', '==', userUid), limit(100)),
       (snap) => {
         setNotifications(
           snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AppNotification, 'id'>) }))
@@ -148,7 +162,7 @@ export function useFestivaListeners({
     );
 
     const unsubTx = onSnapshot(
-      query(collection(db, 'transactions'), where('ownerId', '==', user.uid), limit(200)),
+      query(collection(db, 'transactions'), where('ownerId', '==', userUid), limit(200)),
       (snap) => {
         const total = snap.docs.reduce((sum, d) => {
           const data = d.data() as { amount?: number; status?: string };
@@ -160,7 +174,7 @@ export function useFestivaListeners({
     );
 
     const unsubClientContracts = onSnapshot(
-      query(collection(db, 'contracts'), where('clientId', '==', user.uid), limit(150)),
+      query(collection(db, 'contracts'), where('clientId', '==', userUid), limit(150)),
       (snap) => {
         setClientContracts(
           snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ContractRecord, 'id'>) }))
@@ -170,7 +184,7 @@ export function useFestivaListeners({
     );
 
     const unsubProvContracts = onSnapshot(
-      query(collection(db, 'contracts'), where('providerOwnerId', '==', user.uid), limit(150)),
+      query(collection(db, 'contracts'), where('providerOwnerId', '==', userUid), limit(150)),
       (snap) => {
         setProviderContracts(
           snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ContractRecord, 'id'>) }))
@@ -189,7 +203,7 @@ export function useFestivaListeners({
       unsubClientContracts();
       unsubProvContracts();
     };
-  }, [user, retryNonce]);
+  }, [userUid, userEmailVerified, retryNonce]);
 
   // Admin all providers listener
   useEffect(() => {
