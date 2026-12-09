@@ -1,6 +1,5 @@
 import React from 'react';
-import { AlertCircle, Info, RefreshCw, X } from 'lucide-react';
-import { AppleDrawing } from './AppleIllustrations';
+import { AlertCircle, RefreshCw, X } from 'lucide-react';
 import { FestivaButton } from './FestivaUI';
 
 interface LoadingSkeletonProps {
@@ -107,11 +106,8 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
     <div className="festiva-card overflow-hidden rounded-3xl text-center">
       <div className="h-1.5 w-full festiva-leaf-ribbon" aria-hidden="true" />
       <div className="p-8 sm:p-10">
-        <div className="mx-auto flex flex-col items-center gap-2">
-          <AppleDrawing className="h-16 w-16" />
-          <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDF1F2] text-[#C81E2B]">
-            <Icon className="h-5 w-5" />
-          </div>
+        <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FDF1F2] text-[#C81E2B]">
+          <Icon className="h-6 w-6" />
         </div>
         <h3 className="mt-4 font-display text-xl font-bold text-[#1F1112]">{title}</h3>
         <p className="mt-2 text-sm leading-relaxed text-[#6E5A58] max-w-md mx-auto">{description}</p>
@@ -181,60 +177,6 @@ export const ErrorBanner: React.FC<ErrorBannerProps> = ({
           </button>
         )}
       </div>
-    </div>
-  );
-};
-
-interface DemoNoticeBannerProps {
-  title?: string;
-  description: string;
-  actionLabel?: string;
-  onAction?: () => void;
-  secondaryLabel?: string;
-  onSecondaryAction?: () => void;
-}
-
-export const DemoNoticeBanner: React.FC<DemoNoticeBannerProps> = ({
-  title = 'Vista de ejemplo · No es un evento real',
-  description,
-  actionLabel,
-  onAction,
-  secondaryLabel,
-  onSecondaryAction,
-}) => {
-  return (
-    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3.5 rounded-2xl border border-[#E5D7D3] border-t-2 border-t-[#2E7D32] bg-white px-4 py-3.5 shadow-[0_2px_8px_rgba(110,18,25,0.04)]">
-      <div className="flex items-start gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#FDF1F2] text-[#C81E2B]">
-          <Info className="h-4 w-4" />
-        </div>
-        <div>
-          <p className="text-xs font-bold text-[#1F1112]">{title}</p>
-          <p className="mt-0.5 text-xs leading-relaxed text-[#6E5A58]">{description}</p>
-        </div>
-      </div>
-      {(actionLabel || secondaryLabel) && (
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          {secondaryLabel && onSecondaryAction && (
-            <button
-              type="button"
-              onClick={onSecondaryAction}
-              className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-[#E5D7D3] bg-white px-3.5 py-2 text-xs font-semibold text-[#1F1112] hover:bg-[#FAF7F5] transition-colors whitespace-nowrap"
-            >
-              {secondaryLabel}
-            </button>
-          )}
-          {actionLabel && onAction && (
-            <button
-              type="button"
-              onClick={onAction}
-              className="inline-flex min-h-[40px] items-center justify-center rounded-xl bg-[#C81E2B] px-4 py-2 text-xs font-bold text-white hover:bg-[#A11520] transition-colors whitespace-nowrap"
-            >
-              {actionLabel}
-            </button>
-          )}
-        </div>
-      )}
     </div>
   );
 };

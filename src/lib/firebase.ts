@@ -67,13 +67,23 @@ export async function testConnection(): Promise<void> {
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Verifica la configuración de Firebase: el cliente está sin conexión.');
+    if (error instanceof Error) {
+      if (
+        error.message.includes('the client is offline') ||
+        error.message.includes('unavailable') ||
+        (error as { code?: string }).code === 'unavailable'
+      ) {
+        // Transición normal mientras el cliente establece la conexión con Cloud Firestore
+        return;
+      }
+      console.warn('Verificación inicial de conexión a Firestore:', error.message);
     }
   }
 }
 
-testConnection();
+if (typeof window !== 'undefined') {
+  testConnection();
+}
 
 export async function getAuthHeaders(): Promise<Record<string, string>> {
   const token = await auth.currentUser?.getIdToken();

@@ -1,9 +1,9 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { doc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { Sparkles, Send, CheckCircle2, ListPlus, Wand2, AlertCircle } from 'lucide-react';
-import { db, getAuthHeaders, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db, getAuthHeaders } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
-import { AppleMiniPair } from './AppleIllustrations';
+import { FestivaMarkSVG } from './ui/FestivaLogo';
 import {
   formatMXN,
   getCategoryName,
@@ -16,7 +16,7 @@ import {
   FestivaSectionHeader,
   festivaInputClass,
   festivaSelectClass,
-} from './FestivaUI';
+} from './ui/FestivaUI';
 
 interface FestivaIAProps {
   events: FestivaEvent[];
@@ -77,6 +77,15 @@ export const FestivaIA: React.FC<FestivaIAProps> = ({ events, providers, selecte
   const [plan, setPlan] = useState<StructuredPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [appliedMsg, setAppliedMsg] = useState<string | null>(null);
+  const [applyingAction, setApplyingAction] = useState<'tasks' | 'invite' | null>(null);
+
+  useEffect(() => {
+    if (selectedEventId) {
+      setContextEventId(selectedEventId);
+    } else if (!contextEventId && events[0]?.id) {
+      setContextEventId(events[0].id);
+    }
+  }, [selectedEventId, events, contextEventId]);
 
   const activeEvent = useMemo(
     () => events.find((e) => e.id === contextEventId) || events[0] || null,
@@ -180,10 +189,13 @@ export const FestivaIA: React.FC<FestivaIAProps> = ({ events, providers, selecte
   }
 
   async function handleApplyTasksToEvent() {
-    if (!user || !activeEvent || !plan) return;
+    if (!user || !activeEvent || !plan || applyingAction) return;
+    setError(null);
     setAppliedMsg(null);
+    setApplyingAction('tasks');
     try {
-      for (let i = 0; i < Math.min(plan.tasks.length, 10); i++) {
+      const count = Math.min(plan.tasks.length, 10);
+      for (let i = 0; i < count; i++) {
         const t = plan.tasks[i];
         const taskId = `ai_task_${Date.now()}_${i}`;
         await setDoc(doc(db, 'events', activeEvent.id, 'tasks', taskId), {
@@ -200,14 +212,19 @@ export const FestivaIA: React.FC<FestivaIAProps> = ({ events, providers, selecte
           updatedAt: serverTimestamp(),
         });
       }
-      setAppliedMsg(`¡Listo! Agregamos ${Math.min(plan.tasks.length, 10)} pendientes a ${activeEvent.name}.`);
+      setAppliedMsg(`¡Listo! Agregamos ${count} pendientes a ${activeEvent.name}.`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `events/${activeEvent.id}/tasks`);
+      setError(err instanceof Error ? err.message : 'No pudimos guardar las tareas en tu evento.');
+    } finally {
+      setApplyingAction(null);
     }
   }
 
   async function handleApplyInviteCopy() {
-    if (!user || !activeEvent || !plan) return;
+    if (!user || !activeEvent || !plan || applyingAction) return;
+    setError(null);
+    setAppliedMsg(null);
+    setApplyingAction('invite');
     try {
       await updateDoc(doc(db, 'events', activeEvent.id), {
         inviteMessage: plan.invitationCopy.slice(0, 600),
@@ -215,7 +232,9 @@ export const FestivaIA: React.FC<FestivaIAProps> = ({ events, providers, selecte
       });
       setAppliedMsg(`¡Listo! Guardamos el texto en la invitación de ${activeEvent.name}.`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `events/${activeEvent.id}`);
+      setError(err instanceof Error ? err.message : 'No pudimos actualizar la invitación.');
+    } finally {
+      setApplyingAction(null);
     }
   }
 
@@ -275,12 +294,22 @@ export const FestivaIA: React.FC<FestivaIAProps> = ({ events, providers, selecte
               <p className="mt-1 text-xs text-[#6E5A58]">{plan.summary}</p>
             </div>
             <div className="flex flex-wrap gap-2">
-              <FestivaButton variant="leaf" size="sm" onClick={handleApplyTasksToEvent}>
+              <FestivaButton
+                variant="leaf"
+                size="sm"
+                disabled={Boolean(applyingAction)}
+                onClick={handleApplyTasksToEvent}
+              >
                 <ListPlus className="h-3.5 w-3.5" />
-                Pasar tareas a mi plan
+                {applyingAction === 'tasks' ? 'Agregando tareas...' : 'Pasar tareas a mi plan'}
               </FestivaButton>
-              <FestivaButton variant="secondary" size="sm" onClick={handleApplyInviteCopy}>
-                Usar en mi invitación
+              <FestivaButton
+                variant="secondary"
+                size="sm"
+                disabled={Boolean(applyingAction)}
+                onClick={handleApplyInviteCopy}
+              >
+                {applyingAction === 'invite' ? 'Guardando texto...' : 'Usar en mi invitación'}
               </FestivaButton>
             </div>
           </div>
@@ -330,7 +359,7 @@ export const FestivaIA: React.FC<FestivaIAProps> = ({ events, providers, selecte
                 </span>
                 Consultas rápidas
               </h2>
-              <AppleMiniPair className="h-8 w-11 shrink-0" />
+              <FestivaMarkSVG className="h-8 w-8 shrink-0" />
             </div>
             <div className="space-y-2">
               {QUICK_PROMPTS.map((q) => (

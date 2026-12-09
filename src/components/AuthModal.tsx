@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronLeft, Mail, Lock, User, MapPin, CheckCircle2, AlertCircle, Tag } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { AppleDrawing } from './AppleIllustrations';
+import { FestivaMarkSVG } from './ui/FestivaLogo';
 import { DEFAULT_MARKETPLACE_CATEGORIES, type AccountType } from '../types/festiva';
 
 interface AuthModalProps {
@@ -198,7 +198,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
-            <AppleDrawing className="h-14 w-14 shrink-0" />
+            <FestivaMarkSVG className="h-12 w-12 shrink-0" />
           </div>
 
           <h2 className="mt-3 font-display text-3xl font-extrabold text-[#1F1112] tracking-tight">

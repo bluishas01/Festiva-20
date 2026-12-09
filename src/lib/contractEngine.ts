@@ -27,7 +27,7 @@ export const DEFAULT_TERMS_AND_OBLIGATIONS = [
   '1. El Proveedor se obliga a prestar el servicio contratado en la fecha, horario, ubicación y especificaciones descritas en este instrumento, garantizando calidad, puntualidad y personal suficiente.',
   '2. El Cliente se obliga a cubrir el precio total en pesos mexicanos (MXN) conforme al calendario de anticipo y saldo restante, así como a facilitar el acceso al recinto en los horarios acordados.',
   '3. Condiciones de contratación: La comisión comercial de FESTIVA aplicable a la operación es del 10% (0.10). Este contrato no se considera formalizado hasta contar con la aceptación electrónica independiente de ambas partes sobre la misma versión.',
-  '4. Inmutabilidad y enmiendas: Ninguna parte podrá alterar unilateralmente el documento después de la primera aceptación. Cualquier ajuste de precio, fecha o alcance requires emitir una nueva versión y recabar nuevamente la aceptación de ambas partes.',
+  '4. Inmutabilidad y enmiendas: Ninguna parte podrá alterar unilateralmente el documento después de la primera aceptación. Cualquier ajuste de precio, fecha o alcance requiere emitir una nueva versión y recabar nuevamente la aceptación de ambas partes.',
 ].join('\n');
 
 export const MEXICAN_LEGAL_COMPLIANCE_NOTICE = [

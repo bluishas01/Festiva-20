@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { deleteDoc, doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
 import { CheckCircle2, XCircle, Briefcase, ArrowRightLeft, FileCheck2 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { CONTRACT_STATUS_LABELS } from '../lib/contractEngine';
 import { generateContractFromQuote } from '../lib/contractService';
-import { AppleDrawing, AppleMiniPair } from './AppleIllustrations';
+import { FestivaMarkSVG } from './ui/FestivaLogo';
 import { HiringTimeline } from './HiringTimeline';
 import {
   FestivaButton,
@@ -13,11 +13,12 @@ import {
   FestivaSectionHeader,
   FestivaStatusBadge,
   type StatusTone,
-} from './FestivaUI';
+} from './ui/FestivaUI';
 import {
   formatDateEs,
   formatMXN,
   type ContractRecord,
+  type ContractVersion,
   type FestivaEvent,
   type ProviderProfile,
   type Quote,
@@ -31,7 +32,12 @@ interface QuotesHubProps {
   providers?: ProviderProfile[];
   viewerRole?: 'client' | 'provider';
   onNavigateMarketplace: () => void;
-  onOpenContracts?: (contractId?: string) => void;
+  onOpenContracts?: (
+    contractId?: string,
+    initialContract?: ContractRecord | null,
+    initialVersion?: ContractVersion | null,
+    noticeMessage?: string | null
+  ) => void;
   onOpenProviderPortal?: () => void;
 }
 
@@ -67,7 +73,9 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
   const [filter, setFilter] = useState<'all' | 'active' | 'hired' | 'history'>('all');
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [lastContractId, setLastContractId] = useState<string | null>(null);
+  const [hiringQuoteId, setHiringQuoteId] = useState<string | null>(null);
   const [generatingContractForId, setGeneratingContractForId] = useState<string | null>(null);
 
   // Auto-delete expired quote requests automatically (client only)
@@ -118,7 +126,11 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
   async function handleUpdateQuoteStatus(q: Quote, nextStatus: QuoteStatus) {
     if (!user) return;
     setActionNotice(null);
+    setActionError(null);
     setLastContractId(null);
+    if (nextStatus === 'hired') {
+      setHiringQuoteId(q.id);
+    }
     try {
       await updateDoc(doc(db, 'quotes', q.id), {
         status: nextStatus,
@@ -152,7 +164,8 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
         }).catch(() => {});
       }
 
-      if (nextStatus === 'hired' && typeof q.proposedAmount === 'number') {
+      if (nextStatus === 'hired') {
+        const amount = Math.max(0, Number(q.proposedAmount) || 0);
         const expId = `exp_qt_${q.id}`;
         const expRef = doc(db, 'events', q.eventId, 'expenses', expId);
         const existingExp = await getDoc(expRef);
@@ -162,8 +175,8 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
             eventId: q.eventId,
             concept: `${q.serviceCategory || 'Servicio'} — ${q.providerName}`.slice(0, 140),
             category: (q.serviceCategory || 'Proveedor').slice(0, 80),
-            providerName: q.providerName.slice(0, 120),
-            totalAmount: Math.max(0, Number(q.proposedAmount) || 0),
+            providerName: (q.providerName || 'Proveedor').slice(0, 120),
+            totalAmount: amount,
             paidAmount: 0,
             status: 'pending',
             dueDate: (q.eventDate || '').slice(0, 30),
@@ -177,9 +190,9 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
           const matchedEvent = events.find((ev) => ev.id === q.eventId) || null;
           const matchedProvider = providers.find((p) => p.id === q.providerId) || null;
           const contractRes = await generateContractFromQuote({
-            quote: { ...q, status: 'hired' },
+            quote: { ...q, status: 'hired', proposedAmount: amount },
             actorUid: user.uid,
-            actorName: profile?.displayName || user.displayName || q.clientName,
+            actorName: profile?.displayName || user.displayName || q.clientName || 'Cliente FESTIVA',
             actorRole: 'client',
             clientProfile: profile,
             clientEmailFallback: user.email || '',
@@ -187,20 +200,31 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
             providerRecord: matchedProvider,
             initialStatus: 'pending_provider',
           });
+          const hireNotice = `¡Listo! Contrataste a ${q.providerName}, sumamos el gasto a ${q.eventName} y se generó el contrato ${contractRes.folio} con términos y condiciones.`;
           setLastContractId(contractRes.contractId);
-          setActionNotice(
-            `¡Listo! Contrataste a ${q.providerName}, sumamos el gasto a ${q.eventName} y se generó el contrato ${contractRes.folio} con términos y condiciones.`
+          setActionNotice(hireNotice);
+          onOpenContracts?.(
+            contractRes.contractId,
+            contractRes.contract,
+            contractRes.version || null,
+            hireNotice
           );
-        } catch {
-          setActionNotice(
-            `Contrataste a ${q.providerName} y sumamos el gasto a ${q.eventName}. Puedes generar o revisar el contrato digital desde la pestaña Contratos.`
+        } catch (contractErr) {
+          const errDetail =
+            contractErr instanceof Error
+              ? contractErr.message
+              : 'Error inesperado al generar el contrato digital.';
+          setActionError(
+            `Contrataste a ${q.providerName} y registramos el gasto, pero no pudimos generar el contrato en este intento (${errDetail}). Usa "Formalizar contrato" para reintentar.`
           );
         }
       } else {
         setActionNotice(`Estado actualizado: ${QUOTE_STATUS_LABEL[nextStatus]}.`);
       }
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `quotes/${q.id}`);
+      setActionError(err instanceof Error ? err.message : 'No pudimos actualizar esta cotización.');
+    } finally {
+      setHiringQuoteId(null);
     }
   }
 
@@ -208,6 +232,7 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
     if (!user) return;
     setGeneratingContractForId(q.id);
     setActionNotice(null);
+    setActionError(null);
     try {
       const matchedEvent = events.find((ev) => ev.id === q.eventId) || null;
       const matchedProvider = providers.find((p) => p.id === q.providerId) || null;
@@ -225,11 +250,12 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
         providerRecord: matchedProvider,
         initialStatus: 'pending_provider',
       });
+      const readyNotice = `Contrato digital ${res.folio} generado correctamente con términos y condiciones.`;
       setLastContractId(res.contractId);
-      setActionNotice(`Contrato digital ${res.folio} generado correctamente.`);
-      onOpenContracts?.(res.contractId);
+      setActionNotice(readyNotice);
+      onOpenContracts?.(res.contractId, res.contract, res.version || null, readyNotice);
     } catch (err) {
-      setActionNotice(err instanceof Error ? err.message : 'No pudimos generar el contrato en este momento.');
+      setActionError(err instanceof Error ? err.message : 'No pudimos generar el contrato en este momento.');
     } finally {
       setGeneratingContractForId(null);
     }
@@ -257,6 +283,22 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
           )
         }
       />
+
+      {actionError && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-900">
+          <div className="flex items-center gap-2">
+            <XCircle className="h-4 w-4 text-red-700 shrink-0" />
+            <span>{actionError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setActionError(null)}
+            className="font-bold text-red-800 hover:underline shrink-0"
+          >
+            Cerrar
+          </button>
+        </div>
+      )}
 
       {actionNotice && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#B9DFBC] bg-[#EDF7EE] px-4 py-3 text-xs text-[#1B5E20]">
@@ -301,7 +343,7 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
             <h2 className="font-display text-lg font-bold text-[#1F1112] flex items-center gap-2">
               <ArrowRightLeft className="h-4 w-4 text-[#C81E2B]" />
               Comparando opciones ({comparedQuotes.length})
-              <AppleMiniPair className="h-7 w-10 hidden sm:inline-block" />
+              <FestivaMarkSVG className="h-7 w-7 hidden sm:inline-block" />
             </h2>
             <button
               type="button"
@@ -365,7 +407,7 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
         <FestivaCard padding="none" className="rounded-2xl overflow-hidden text-center">
           <div className="h-2 w-full festiva-leaf-ribbon" aria-hidden="true" />
           <div className="p-8">
-            <AppleDrawing className="mx-auto h-20 w-20" />
+            <FestivaMarkSVG className="mx-auto h-16 w-16" />
             <h3 className="mt-2 text-base font-bold text-[#1F1112]">Todavía no hay solicitudes aquí</h3>
             <p className="mt-1 text-xs text-[#6E5A58]">
               Entra a Explorar para pedir precios reales a proveedores.
@@ -470,15 +512,30 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
 
                   {viewerRole === 'client' && q.status === 'quoted' && (
                     <>
-                      <FestivaButton variant="primary" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'hired')}>
+                      <FestivaButton
+                        variant="primary"
+                        size="sm"
+                        disabled={hiringQuoteId === q.id}
+                        onClick={() => handleUpdateQuoteStatus(q, 'hired')}
+                      >
                         <Briefcase className="h-3.5 w-3.5" />
-                        Elegir y contratar
+                        {hiringQuoteId === q.id ? 'Generando contrato...' : 'Elegir y contratar'}
                       </FestivaButton>
-                      <FestivaButton variant="secondary" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'accepted')}>
+                      <FestivaButton
+                        variant="secondary"
+                        size="sm"
+                        disabled={hiringQuoteId === q.id}
+                        onClick={() => handleUpdateQuoteStatus(q, 'accepted')}
+                      >
                         <CheckCircle2 className="h-3.5 w-3.5 text-[#2E7D32]" />
                         Me gusta esta opción
                       </FestivaButton>
-                      <FestivaButton variant="danger" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'rejected')}>
+                      <FestivaButton
+                        variant="danger"
+                        size="sm"
+                        disabled={hiringQuoteId === q.id}
+                        onClick={() => handleUpdateQuoteStatus(q, 'rejected')}
+                      >
                         <XCircle className="h-3.5 w-3.5" />
                         Descartar
                       </FestivaButton>
@@ -486,9 +543,14 @@ export const QuotesHub: React.FC<QuotesHubProps> = ({
                   )}
 
                   {viewerRole === 'client' && q.status === 'accepted' && (
-                    <FestivaButton variant="primary" size="sm" onClick={() => handleUpdateQuoteStatus(q, 'hired')}>
+                    <FestivaButton
+                      variant="primary"
+                      size="sm"
+                      disabled={hiringQuoteId === q.id}
+                      onClick={() => handleUpdateQuoteStatus(q, 'hired')}
+                    >
                       <Briefcase className="h-3.5 w-3.5" />
-                      Confirmar contratación
+                      {hiringQuoteId === q.id ? 'Generando contrato...' : 'Confirmar contratación'}
                     </FestivaButton>
                   )}
 

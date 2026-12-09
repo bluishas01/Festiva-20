@@ -4,6 +4,7 @@ import {
   deleteDoc,
   doc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   serverTimestamp,
@@ -34,7 +35,7 @@ import {
   Clock,
   ShieldAlert,
 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db } from '../lib/firebase';
 import { compressImageToDataUrl, validateListingImageFile } from '../lib/imageUtils';
 import { useAuth } from '../context/AuthContext';
 import { CONTRACT_STATUS_LABELS } from '../lib/contractEngine';
@@ -63,6 +64,7 @@ import {
   getCategoryName,
   mergeMarketplaceCategories,
   type ContractRecord,
+  type ContractVersion,
   type ListingAvailability,
   type ListingBillingUnit,
   type ListingPricingType,
@@ -74,7 +76,7 @@ import {
   type ProviderProfile,
   type Quote,
 } from '../types/festiva';
-import { AppleMiniPair } from './AppleIllustrations';
+import { FestivaMarkSVG } from './ui/FestivaLogo';
 import { HiringTimeline } from './HiringTimeline';
 import {
   FestivaButton,
@@ -85,14 +87,20 @@ import {
   festivaInputClass,
   festivaSelectClass,
   festivaTextareaClass,
-} from './FestivaUI';
+} from './ui/FestivaUI';
 
 interface ProviderPortalProps {
   myProvider: ProviderProfile | null;
   categories: MarketplaceCategory[];
   incomingQuotes: Quote[];
   contracts?: ContractRecord[];
-  onOpenContracts?: (contractId?: string) => void;
+  requestedSection?: 'business' | 'listings' | 'quotes';
+  onOpenContracts?: (
+    contractId?: string,
+    initialContract?: ContractRecord | null,
+    initialVersion?: ContractVersion | null,
+    noticeMessage?: string | null
+  ) => void;
   onViewInMarketplace?: (categorySlug: string) => void;
 }
 
@@ -130,6 +138,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
   categories,
   incomingQuotes,
   contracts = [],
+  requestedSection,
   onOpenContracts,
   onViewInMarketplace,
 }) => {
@@ -230,7 +239,26 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
   const [proposalDetails, setProposalDetails] = useState('');
   const [validUntil, setValidUntil] = useState('');
   const [sendingReply, setSendingReply] = useState(false);
+  const [quoteReplyError, setQuoteReplyError] = useState<string | null>(null);
   const [generatingForQuoteId, setGeneratingForQuoteId] = useState<string | null>(null);
+  const [contractActionError, setContractActionError] = useState<string | null>(null);
+
+  const listingsSectionRef = useRef<HTMLDivElement | null>(null);
+  const quotesSectionRef = useRef<HTMLDivElement | null>(null);
+  const businessSectionRef = useRef<HTMLFormElement | null>(null);
+
+  useEffect(() => {
+    if (!requestedSection) return;
+    const target =
+      requestedSection === 'listings'
+        ? listingsSectionRef.current
+        : requestedSection === 'quotes'
+          ? quotesSectionRef.current
+          : businessSectionRef.current;
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [requestedSection]);
 
   // Sync commercial profile from Firestore
   useEffect(() => {
@@ -305,7 +333,8 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
     }
     const q = query(
       collection(db, 'providers', myProvider.id, 'photos'),
-      where('ownerId', '==', user.uid)
+      where('ownerId', '==', user.uid),
+      limit(100)
     );
     const unsub = onSnapshot(
       q,
@@ -908,7 +937,10 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
           alreadyExists = true;
         }
       } catch (err) {
-        handleFirestoreError(err, OperationType.LIST, 'providers');
+        console.warn('Error verificando ficha de proveedor existente:', err);
+        setFormError('No se pudo verificar tu ficha de proveedor. Intenta nuevamente.');
+        setSaving(false);
+        return;
       }
     }
 
@@ -986,10 +1018,8 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
         );
       }
     } catch (err) {
-      handleFirestoreError(
-        err,
-        alreadyExists ? OperationType.UPDATE : OperationType.CREATE,
-        `providers/${targetProviderId}`
+      setFormError(
+        err instanceof Error ? err.message : 'No pudimos guardar tu negocio en este momento.'
       );
     } finally {
       setSaving(false);
@@ -1000,6 +1030,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
     e.preventDefault();
     if (!replyQuoteId || proposedAmount <= 0) return;
     setSendingReply(true);
+    setQuoteReplyError(null);
     try {
       const qObj = incomingQuotes.find((q) => q.id === replyQuoteId);
       await updateDoc(doc(db, 'quotes', replyQuoteId), {
@@ -1022,7 +1053,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
           read: false,
           linkTab: 'quotes',
           createdAt: serverTimestamp(),
-        });
+        }).catch(() => {});
       }
 
       setReplyQuoteId(null);
@@ -1030,7 +1061,9 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
       setDepositRequired(0);
       setProposalDetails('');
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `quotes/${replyQuoteId}`);
+      setQuoteReplyError(
+        err instanceof Error ? err.message : 'No pudimos enviar tu propuesta de precio.'
+      );
     } finally {
       setSendingReply(false);
     }
@@ -1112,10 +1145,11 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
       </div>
 
       {/* Dynamic Products & Services Catalog Manager */}
+      <div ref={listingsSectionRef}>
       <FestivaCard padding="md" className="rounded-2xl border-t-4 border-t-[#2E7D32] sm:p-6 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5D7D3] pb-4">
           <div className="flex items-center gap-3">
-            <AppleMiniPair className="h-9 w-12 hidden sm:block shrink-0" />
+            <FestivaMarkSVG className="h-9 w-9 hidden sm:block shrink-0" />
             <div>
               <h2 className="font-display text-xl font-bold text-[#1F1112] flex items-center gap-2">
                 <Package className="h-5 w-5 text-[#C81E2B]" />
@@ -1871,13 +1905,41 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
           </div>
         )}
       </FestivaCard>
+      </div>
 
       {/* Incoming Quote Requests */}
+      <div ref={quotesSectionRef}>
       <FestivaCard padding="md" className="rounded-2xl border-t-4 border-t-[#2E7D32] sm:p-6 space-y-4">
         <h2 className="font-display text-xl font-bold text-[#1F1112] flex items-center gap-2">
           <TrendingUp className="h-5 w-5 text-[#C81E2B]" />
           <span>Solicitudes de precio ({incomingQuotes.length})</span>
         </h2>
+
+        {quoteReplyError && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-900">
+            <span>{quoteReplyError}</span>
+            <button
+              type="button"
+              onClick={() => setQuoteReplyError(null)}
+              className="font-bold text-red-800 hover:underline shrink-0"
+            >
+              Cerrar
+            </button>
+          </div>
+        )}
+
+        {contractActionError && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs text-red-900">
+            <span>{contractActionError}</span>
+            <button
+              type="button"
+              onClick={() => setContractActionError(null)}
+              className="font-bold text-red-800 hover:underline shrink-0"
+            >
+              Cerrar
+            </button>
+          </div>
+        )}
 
         {incomingQuotes.length === 0 ? (
           <p className="text-sm text-[#6E5A58]">
@@ -2051,6 +2113,7 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                           onClick={async () => {
                             if (!user) return;
                             setGeneratingForQuoteId(q.id);
+                            setContractActionError(null);
                             try {
                               const res = await generateContractFromQuote({
                                 quote: q,
@@ -2060,7 +2123,18 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
                                 providerRecord: myProvider,
                                 initialStatus: 'pending_provider',
                               });
-                              onOpenContracts?.(res.contractId);
+                              onOpenContracts?.(
+                                res.contractId,
+                                res.contract,
+                                res.version || null,
+                                `Contrato ${res.folio} generado y listo para tu revisión.`
+                              );
+                            } catch (err) {
+                              setContractActionError(
+                                err instanceof Error
+                                  ? err.message
+                                  : 'No se pudo generar el contrato en este momento.'
+                              );
                             } finally {
                               setGeneratingForQuoteId(null);
                             }
@@ -2080,9 +2154,10 @@ export const ProviderPortal: React.FC<ProviderPortalProps> = ({
           </div>
         )}
       </FestivaCard>
+      </div>
 
       {/* Commercial Profile Editor */}
-      <form onSubmit={handleSaveProvider} noValidate className="festiva-card rounded-2xl border-t-4 border-t-[#2E7D32] p-5 sm:p-6 space-y-6">
+      <form ref={businessSectionRef} onSubmit={handleSaveProvider} noValidate className="festiva-card rounded-2xl border-t-4 border-t-[#2E7D32] p-5 sm:p-6 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5D7D3] pb-3">
           <div className="flex items-center gap-2">
             <Store className="h-5 w-5 text-[#C81E2B]" />

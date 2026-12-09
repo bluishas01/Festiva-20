@@ -11,7 +11,7 @@ import {
   type User,
 } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { auth, db, googleProvider, handleFirestoreError, OperationType, getAuthHeaders } from '../lib/firebase';
+import { auth, db, googleProvider, getAuthHeaders } from '../lib/firebase';
 import type { AccountType, UserProfile } from '../types/festiva';
 
 interface AuthContextValue {
@@ -63,9 +63,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           sessionStorage.getItem('festiva_pending_city') ||
           localStorage.getItem('festiva_pending_city') ||
           '';
-        const pendingType =
-          ((sessionStorage.getItem('festiva_pending_accountType') ||
-            localStorage.getItem('festiva_pending_accountType')) as AccountType | null) || 'client';
+        const rawPendingType =
+          sessionStorage.getItem('festiva_pending_accountType') ||
+          localStorage.getItem('festiva_pending_accountType');
+        const pendingType: AccountType =
+          rawPendingType === 'provider' || rawPendingType === 'both' || rawPendingType === 'client'
+            ? rawPendingType
+            : 'client';
         const newProfile: Record<string, unknown> = {
           uid: firebaseUser.uid,
           displayName: (firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Usuario').slice(0, 100),
@@ -89,7 +93,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
     } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, userPath);
+      console.warn(`No se pudo sincronizar el perfil (${userPath}):`, error);
     }
   }, []);
 
@@ -116,6 +120,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
       if (firebaseUser) {
+        if (firebaseUser.emailVerified) {
+          try {
+            await firebaseUser.getIdToken(true);
+          } catch {
+            // ignore transient token fetch glitch
+          }
+        }
         await syncUserProfile(firebaseUser);
         await verifyAdminOnServer(firebaseUser);
       } else {
@@ -140,7 +151,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const signInWithEmail = async (email: string, password: string) => {
-    await signInWithEmailAndPassword(auth, email.trim(), password);
+    const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+    if (cred.user.emailVerified) {
+      try {
+        await cred.user.getIdToken(true);
+      } catch {
+        // ignore
+      }
+    }
   };
 
   const registerWithEmail = async (params: {
@@ -175,6 +193,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await auth.currentUser.reload();
     const refreshed = auth.currentUser;
     if (refreshed.emailVerified) {
+      try {
+        await refreshed.getIdToken(true);
+      } catch {
+        // ignore
+      }
       setUser(refreshed);
       await syncUserProfile(refreshed);
       await verifyAdminOnServer(refreshed);
@@ -187,7 +210,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     data: Partial<Pick<UserProfile, 'displayName' | 'phone' | 'city' | 'state' | 'accountType' | 'photoURL'>>
   ) => {
     if (!user) return;
-    const userPath = `users/${user.uid}`;
     const userRef = doc(db, 'users', user.uid);
     const payload = {
       displayName: (data.displayName ?? profile?.displayName ?? user.displayName ?? 'Usuario').trim().slice(0, 100),
@@ -202,7 +224,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await updateDoc(userRef, payload);
       setProfile((prev) => (prev ? { ...prev, ...payload } : null));
     } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, userPath);
+      console.warn('Error actualizando perfil:', error);
+      throw new Error('No pudimos guardar los cambios de tu perfil. Verifica tu conexión e intenta de nuevo.');
     }
   };
 

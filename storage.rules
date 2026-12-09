@@ -38,6 +38,18 @@ service firebase.storage {
         && request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp'];
     }
 
+    function matchesUploaderOwnerOnWrite() {
+      return !('ownerUid' in request.resource.metadata)
+        || request.resource.metadata.ownerUid == request.auth.uid;
+    }
+
+    function matchesExistingOwner() {
+      return resource == null
+        || resource.metadata == null
+        || !('ownerUid' in resource.metadata)
+        || resource.metadata.ownerUid == request.auth.uid;
+    }
+
     // Ruta compatible con marketplaceService: providerListings/{providerId}/{listingId}/{fileName}
     match /providerListings/{providerId}/{listingId}/{fileName} {
       allow get: if isTargetBucket()
@@ -47,18 +59,29 @@ service firebase.storage {
 
       allow list: if false;
 
-      allow create, update: if isTargetBucket()
+      allow create: if isTargetBucket()
         && isSignedInVerified()
         && isValidId(providerId)
         && isValidId(listingId)
         && isValidFileName(fileName)
-        && isAllowedImage();
+        && isAllowedImage()
+        && matchesUploaderOwnerOnWrite();
+
+      allow update: if isTargetBucket()
+        && isSignedInVerified()
+        && isValidId(providerId)
+        && isValidId(listingId)
+        && isValidFileName(fileName)
+        && isAllowedImage()
+        && matchesExistingOwner()
+        && matchesUploaderOwnerOnWrite();
 
       allow delete: if isTargetBucket()
         && isSignedInVerified()
         && isValidId(providerId)
         && isValidId(listingId)
-        && isValidFileName(fileName);
+        && isValidFileName(fileName)
+        && matchesExistingOwner();
     }
   }
 }

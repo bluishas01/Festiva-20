@@ -3,7 +3,9 @@ import {
   collection,
   deleteDoc,
   doc,
+  limit,
   onSnapshot,
+  query,
   setDoc,
   updateDoc,
   serverTimestamp,
@@ -25,12 +27,13 @@ import {
   BarChart3,
   Building2,
   Trash2,
-  AlertTriangle,
 } from 'lucide-react';
 
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
-import { AppleMiniPair } from './AppleIllustrations';
+import { FestivaMarkSVG } from './ui/FestivaLogo';
+import { ErrorBanner } from './ui/UIStates';
+import { AdminDeleteModal } from './admin/AdminModals';
 import {
   adminModerateListing,
   formatListingPrice,
@@ -59,7 +62,7 @@ import {
   FestivaStatCard,
   FestivaStatusBadge,
   festivaInputClass,
-} from './FestivaUI';
+} from './ui/FestivaUI';
 
 interface AdminPanelProps {
   providers: ProviderProfile[];
@@ -94,6 +97,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
   const [newCatName, setNewCatName] = useState('');
   const [newCatSlug, setNewCatSlug] = useState('');
   const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [deleteConfirm, setDeleteConfirm] = useState<{ type: string; id: string; label: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -102,7 +106,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
     if (!isAdminServerVerified) return;
 
     const unsubUsers = onSnapshot(
-      collection(db, 'users'),
+      query(collection(db, 'users'), limit(200)),
       (snap) => setUsersList(snap.docs.map((d) => ({ ...(d.data() as UserProfile) }))),
       () => setUsersList([])
     );
@@ -113,31 +117,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
     );
 
     const unsubEvents = onSnapshot(
-      collection(db, 'events'),
+      query(collection(db, 'events'), limit(200)),
       (snap) => setEventsList(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FestivaEvent, 'id'>) }))),
       () => setEventsList([])
     );
 
     const unsubQuotes = onSnapshot(
-      collection(db, 'quotes'),
+      query(collection(db, 'quotes'), limit(200)),
       (snap) => setQuotesList(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Quote, 'id'>) }))),
       () => setQuotesList([])
     );
 
     const unsubContracts = onSnapshot(
-      collection(db, 'contracts'),
+      query(collection(db, 'contracts'), limit(200)),
       (snap) => setContractsList(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ContractRecord, 'id'>) }))),
       () => setContractsList([])
     );
 
     const unsubReports = onSnapshot(
-      collection(db, 'reports'),
+      query(collection(db, 'reports'), limit(150)),
       (snap) => setReports(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ModerationReport, 'id'>) }))),
       () => setReports([])
     );
 
     const unsubLogs = onSnapshot(
-      collection(db, 'adminLogs'),
+      query(collection(db, 'adminLogs'), limit(200)),
       (snap) => setLogs(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<AdminLogEntry, 'id'>) }))),
       () => setLogs([])
     );
@@ -178,11 +182,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
         createdAt: serverTimestamp(),
       });
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `adminLogs/${logId}`);
+      console.warn('Audit log write skipped:', err);
     }
   }
 
   async function handleProviderApproval(prov: ProviderProfile, approvalStatus: ProviderApprovalStatus) {
+    setActionError(null);
+    setActionMessage(null);
     try {
       await updateDoc(doc(db, 'providers', prov.id), {
         approvalStatus,
@@ -196,27 +202,35 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
       );
       setActionMessage(`Proveedor "${prov.businessName}" actualizado a ${approvalStatus}.`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `providers/${prov.id}`);
+      setActionError(err instanceof Error ? err.message : 'No pudimos actualizar el estado del proveedor.');
     }
   }
 
   async function handleModerateListing(listing: ProviderListing, status: ProviderListing['status'], reason = '') {
-    const linkedProvider = providers.find((p) => p.id === listing.providerId);
-    const providerApproved = linkedProvider ? linkedProvider.approvalStatus === 'approved' : listing.providerApproved;
-    await adminModerateListing(listing.id, status, providerApproved, reason);
-    await recordAuditLog(
-      `Publicación ${status}`,
-      `providerListings/${listing.id}`,
-      `${listing.title} (${listing.providerName}) -> ${status}`
-    );
-    if (rejectingListingId === listing.id) {
-      setRejectingListingId(null);
-      setRejectReason('');
+    setActionError(null);
+    setActionMessage(null);
+    try {
+      const linkedProvider = providers.find((p) => p.id === listing.providerId);
+      const providerApproved = linkedProvider ? linkedProvider.approvalStatus === 'approved' : listing.providerApproved;
+      await adminModerateListing(listing.id, status, providerApproved, reason);
+      await recordAuditLog(
+        `Publicación ${status}`,
+        `providerListings/${listing.id}`,
+        `${listing.title} (${listing.providerName}) -> ${status}`
+      );
+      if (rejectingListingId === listing.id) {
+        setRejectingListingId(null);
+        setRejectReason('');
+      }
+      setActionMessage(`Publicación "${listing.title}" moderada con estado: ${LISTING_STATUS_LABELS[status]}.`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'No pudimos moderar esta publicación.');
     }
-    setActionMessage(`Publicación "${listing.title}" moderada con estado: ${LISTING_STATUS_LABELS[status]}.`);
   }
 
   async function handleToggleFeatured(prov: ProviderProfile) {
+    setActionError(null);
+    setActionMessage(null);
     try {
       await updateDoc(doc(db, 'providers', prov.id), {
         isFeatured: !prov.isFeatured,
@@ -229,28 +243,36 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
       );
       setActionMessage(`Estado destacado actualizado para "${prov.businessName}".`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `providers/${prov.id}`);
+      setActionError(err instanceof Error ? err.message : 'No pudimos actualizar destacado del proveedor.');
     }
   }
 
   async function handleSeedDefaultCategories() {
-    for (const cat of DEFAULT_MARKETPLACE_CATEGORIES) {
-      await setDoc(doc(db, 'categories', cat.slug), {
-        slug: cat.slug,
-        name: cat.name,
-        active: cat.active,
-        order: cat.order,
-        updatedAt: serverTimestamp(),
-      });
+    setActionError(null);
+    setActionMessage(null);
+    try {
+      for (const cat of DEFAULT_MARKETPLACE_CATEGORIES) {
+        await setDoc(doc(db, 'categories', cat.slug), {
+          slug: cat.slug,
+          name: cat.name,
+          active: cat.active,
+          order: cat.order,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await recordAuditLog('Inicializar 17 categorías', 'categories', 'Sincronización de catálogo oficial');
+      setActionMessage('Las 17 categorías oficiales de FESTIVA fueron sincronizadas.');
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'No pudimos sincronizar las categorías.');
     }
-    await recordAuditLog('Inicializar 17 categorías', 'categories', 'Sincronización de catálogo oficial');
-    setActionMessage('Las 17 categorías oficiales de FESTIVA fueron sincronizadas.');
   }
 
   async function handleCreateCategory(e: React.FormEvent) {
     e.preventDefault();
     const slug = newCatSlug.toLowerCase().trim().replace(/[^a-z0-9_-]+/g, '-');
     if (!slug || !newCatName.trim()) return;
+    setActionError(null);
+    setActionMessage(null);
     try {
       await setDoc(doc(db, 'categories', slug), {
         slug,
@@ -264,11 +286,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
       setNewCatName('');
       setNewCatSlug('');
     } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `categories/${slug}`);
+      setActionError(err instanceof Error ? err.message : 'No pudimos crear la categoría.');
     }
   }
 
   async function handleToggleCategory(cat: MarketplaceCategory) {
+    setActionError(null);
+    setActionMessage(null);
     try {
       await updateDoc(doc(db, 'categories', cat.id), {
         slug: cat.slug,
@@ -279,11 +303,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
       });
       await recordAuditLog('Cambiar estado categoría', `categories/${cat.id}`, `${cat.name}: ${!cat.active}`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `categories/${cat.id}`);
+      setActionError(err instanceof Error ? err.message : 'No pudimos cambiar el estado de la categoría.');
     }
   }
 
   async function handleResolveReport(rep: ModerationReport, status: ModerationReport['status']) {
+    setActionError(null);
+    setActionMessage(null);
     try {
       await updateDoc(doc(db, 'reports', rep.id), {
         status,
@@ -292,13 +318,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
       await recordAuditLog(`Reporte ${status}`, `reports/${rep.id}`, rep.reason);
       setActionMessage(`Reporte marcado como ${status}.`);
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `reports/${rep.id}`);
+      setActionError(err instanceof Error ? err.message : 'No pudimos resolver el reporte.');
     }
   }
 
   async function handleExecuteDelete() {
     if (!deleteConfirm) return;
     setDeleting(true);
+    setActionError(null);
+    setActionMessage(null);
     const { type, id, label } = deleteConfirm;
     try {
       if (type === 'provider') {
@@ -332,15 +360,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
       } else if (type === 'report') {
         await deleteDoc(doc(db, 'reports', id));
         await recordAuditLog('Eliminar reporte', `reports/${id}`, label);
-        setActionMessage(`Reporte eliminado.`);
+        setActionMessage('Reporte eliminado.');
       } else if (type === 'log') {
         await deleteDoc(doc(db, 'adminLogs', id));
-        setActionMessage(`Registro de bitácora eliminado.`);
+        setActionMessage('Registro de bitácora eliminado.');
       }
       setDeleteConfirm(null);
     } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `${type}/${id}`);
-      setActionMessage('No se pudo eliminar el registro. Verifica permisos de administrador.');
+      setActionError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo eliminar el registro. Verifica permisos de administrador.'
+      );
     } finally {
       setDeleting(false);
     }
@@ -382,10 +413,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
           </div>
           <div className="flex items-center gap-3 shrink-0">
             <span className="text-xs text-[#FADADD]">{user?.email}</span>
-            <AppleMiniPair className="h-12 w-16" />
+            <FestivaMarkSVG className="h-11 w-11 shrink-0" />
           </div>
         </div>
       </div>
+
+      {actionError && (
+        <ErrorBanner
+          title="No pudimos completar la acción"
+          message={actionError}
+          onDismiss={() => setActionError(null)}
+        />
+      )}
 
       {actionMessage && (
         <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#B9DFBC] bg-[#EDF7EE] px-4 py-3 text-xs sm:text-sm text-[#1B5E20]">
@@ -970,45 +1009,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ providers, categories })
         </FestivaCard>
       )}
 
-      {/* Global Delete Confirmation Modal */}
-      {deleteConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
-          <div className="w-full max-w-md rounded-3xl border border-red-200 bg-white p-6 shadow-2xl space-y-4 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex items-center gap-3 text-red-600">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-red-100">
-                <AlertTriangle className="h-6 w-6 text-red-600" />
-              </div>
-              <div>
-                <h3 className="font-display text-lg font-bold text-[#1F1112]">Confirmar eliminación definitiva</h3>
-                <p className="text-xs text-[#6E5A58]">Esta acción no se puede deshacer en la base de datos.</p>
-              </div>
-            </div>
-            <div className="rounded-2xl border border-red-100 bg-red-50/60 p-3.5 text-xs text-red-950">
-              <p className="font-semibold">¿Seguro que deseas eliminar permanentemente el siguiente registro?</p>
-              <p className="mt-1 font-mono text-[11px] text-red-800 break-words">{deleteConfirm.label}</p>
-            </div>
-            <div className="flex justify-end gap-2.5 pt-2">
-              <FestivaButton
-                type="button"
-                variant="ghost"
-                onClick={() => setDeleteConfirm(null)}
-                disabled={deleting}
-              >
-                Cancelar
-              </FestivaButton>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={handleExecuteDelete}
-                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-50 transition-colors shadow-md"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>{deleting ? 'Eliminando...' : 'Sí, eliminar definitivamente'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <AdminDeleteModal
+        deleteConfirm={deleteConfirm}
+        deleting={deleting}
+        onConfirm={handleExecuteDelete}
+        onClose={() => setDeleteConfirm(null)}
+      />
     </div>
   );
 };

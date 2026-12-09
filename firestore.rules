@@ -315,10 +315,11 @@ service cloud.firestore {
 
     function isValidTransaction(data) {
       return data.keys().hasAll(['ownerId', 'eventId', 'amount', 'currency', 'type', 'method', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['ownerId', 'eventId', 'quoteId', 'providerName', 'amount', 'currency', 'type', 'method', 'reference', 'status', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'eventId', 'quoteId', 'contractId', 'providerName', 'amount', 'currency', 'type', 'method', 'reference', 'status', 'notes', 'createdAt', 'updatedAt'])
         && isValidId(data.ownerId)
         && isValidId(data.eventId)
         && (!('quoteId' in data) || isStr(data.quoteId, 0, 128))
+        && (!('contractId' in data) || isStr(data.contractId, 0, 128))
         && (!('providerName' in data) || isStr(data.providerName, 0, 120))
         && data.amount is number && data.amount >= 0 && data.amount <= 100000000
         && data.currency == 'MXN'
@@ -392,6 +393,10 @@ service cloud.firestore {
           'providerAcceptedVersion', 'clientAcceptedAtIso', 'providerAcceptedAtIso', 'formalizedAtIso',
           'cancellationReason', 'cancelledByRole', 'splitClientRefund', 'splitProviderPayout',
           'splitPlatformFee', 'splitPolicyTier', 'disputeReason', 'advancedSignatureOption',
+          'paidAmount', 'pendingBalance', 'paymentStatus', 'lastPaymentUpdate',
+          'mercadoPagoPaymentId', 'lastVerifiedAmount',
+          'refundExecuted', 'refundExecutionPending', 'refundExecutedAt',
+          'mercadoPagoRefundId', 'refundAuthorizedByEmail', 'refundAuthorizedByUid',
           'generatedAtIso', 'createdAt', 'updatedAt'
         ])
         && data.folio is string && data.folio.size() >= 8 && data.folio.size() <= 40
@@ -427,6 +432,18 @@ service cloud.firestore {
         && (!('splitPlatformFee' in data) || (data.splitPlatformFee is number && data.splitPlatformFee >= 0))
         && (!('cancellationReason' in data) || (data.cancellationReason is string && data.cancellationReason.size() <= 500))
         && (!('disputeReason' in data) || (data.disputeReason is string && data.disputeReason.size() <= 500))
+        && (!('paidAmount' in data) || (data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= data.totalAmount))
+        && (!('pendingBalance' in data) || (data.pendingBalance is number && data.pendingBalance >= 0 && data.pendingBalance <= data.totalAmount))
+        && (!('paymentStatus' in data) || data.paymentStatus in ['', 'pending', 'partial', 'paid', 'refunded', 'partially_refunded', 'under_review', 'approved', 'rejected', 'cancelled'])
+        && (!('lastPaymentUpdate' in data) || isStr(data.lastPaymentUpdate, 0, 40))
+        && (!('mercadoPagoPaymentId' in data) || isStr(data.mercadoPagoPaymentId, 0, 128))
+        && (!('lastVerifiedAmount' in data) || (data.lastVerifiedAmount is number && data.lastVerifiedAmount >= 0 && data.lastVerifiedAmount <= 100000000))
+        && (!('refundExecuted' in data) || data.refundExecuted is bool)
+        && (!('refundExecutionPending' in data) || data.refundExecutionPending is bool)
+        && (!('refundExecutedAt' in data) || isStr(data.refundExecutedAt, 0, 40))
+        && (!('mercadoPagoRefundId' in data) || isStr(data.mercadoPagoRefundId, 0, 128))
+        && (!('refundAuthorizedByEmail' in data) || isStr(data.refundAuthorizedByEmail, 0, 160))
+        && (!('refundAuthorizedByUid' in data) || isStr(data.refundAuthorizedByUid, 0, 128))
         && data.generatedAtIso is string
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -535,14 +552,14 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isAdmin();
-      allow create: if isVerifiedUser()
+      allow create: if isSignedIn()
         && isValidId(userId)
         && isOwner(userId)
         && isValidUser(incoming())
         && incoming().uid == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser()
+      allow update: if isSignedIn()
         && isValidId(userId)
         && isValidUser(incoming())
         && (isOwner(userId) || isAdmin())
@@ -960,7 +977,7 @@ service cloud.firestore {
       }
     }
 
-    // 7. Transactions Ledger
+    // 7. Transactions Ledger (Client restricted to manual pending/recorded; gateway verified reserved for server Admin SDK)
     match /transactions/{txId} {
       allow get: if isValidId(txId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
@@ -970,6 +987,12 @@ service cloud.firestore {
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
+        && (
+          isAdmin() || (
+            incoming().status in ['pending', 'recorded']
+            && incoming().method != 'card_gateway_pending'
+          )
+        )
         && get(/databases/$(database)/documents/events/$(incoming().eventId)).data.ownerId == request.auth.uid;
       allow update: if isVerifiedUser()
         && isValidId(txId)
@@ -978,7 +1001,14 @@ service cloud.firestore {
         && incoming().eventId == existing().eventId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (isAdmin() || (existing().ownerId == request.auth.uid && existing().status != 'cancelled' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reference', 'notes', 'updatedAt'])));
+        && (
+          isAdmin() || (
+            existing().ownerId == request.auth.uid
+            && !(existing().status in ['verified', 'cancelled'])
+            && incoming().status in ['pending', 'recorded', 'cancelled']
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reference', 'notes', 'updatedAt'])
+          )
+        );
       allow delete: if isValidId(txId) && isAdmin();
     }
 
@@ -1087,6 +1117,15 @@ service cloud.firestore {
         && inData.clientAcceptedVersion == 0
         && inData.providerAcceptedVersion == 0
         && inData.status in ['draft', 'pending_provider', 'pending_client']
+        && (
+          isAdmin() || (
+            (!('paidAmount' in inData) || inData.paidAmount == 0)
+            && !('paymentStatus' in inData)
+            && !('mercadoPagoPaymentId' in inData)
+            && !('refundExecuted' in inData)
+            && !('refundExecutionPending' in inData)
+          )
+        )
         && inData.createdAt == request.time
         && inData.updatedAt == request.time
         && exists(/databases/$(database)/documents/quotes/$(inData.quoteId))
@@ -1159,7 +1198,7 @@ service cloud.firestore {
             )
             && inData.diff(exData).affectedKeys().hasOnly(['providerAcceptedVersion', 'providerAcceptedAtIso', 'formalizedAtIso', 'status', 'updatedAt'])
           ) ||
-          // Action 5: Cancellation with split breakdown
+          // Action 5: Cancellation by participant (without client-writable split fields; handled by server authoritative endpoint)
           (
             !(exData.status in ['cancelled', 'completed'])
             && inData.status == 'cancelled'
@@ -1168,13 +1207,8 @@ service cloud.firestore {
               (inData.cancelledByRole == 'client' && exData.clientId == request.auth.uid) ||
               (inData.cancelledByRole == 'provider' && exData.providerOwnerId == request.auth.uid)
             )
-            && ('splitClientRefund' in inData)
-            && ('splitProviderPayout' in inData)
-            && ('splitPlatformFee' in inData)
             && inData.diff(exData).affectedKeys().hasOnly([
-              'status', 'cancellationReason', 'cancelledByRole',
-              'splitClientRefund', 'splitProviderPayout', 'splitPlatformFee',
-              'splitPolicyTier', 'updatedAt'
+              'status', 'cancellationReason', 'cancelledByRole', 'updatedAt'
             ])
           ) ||
           // Action 6: Mark formalized contract completed
@@ -1300,6 +1334,27 @@ service cloud.firestore {
       allow list: if isSignedIn() && (existing().clientId == request.auth.uid || existing().providerOwnerId == request.auth.uid || isAdmin());
       allow create: if canCreateContractEvent(request.resource.data, eventId);
       allow update, delete: if false;
+    }
+
+    // 16. Server-Authoritative Payments Ledger (Client writes strictly denied; read restricted to contract parties & admins)
+    match /payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isSignedIn() && (existing().clientId == request.auth.uid || existing().providerOwnerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().clientId == request.auth.uid || existing().providerOwnerId == request.auth.uid || isAdmin());
+      allow create, update, delete: if false;
+    }
+
+    // 17. Mercado Pago Webhook Idempotency & Reconciliation Ledger (Server Admin SDK only for writes; Admin read-only)
+    match /webhookEvents/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
+    }
+
+    // 18. Financial Refund & Reconciliation Audit Logs (Server Admin SDK only for writes; Admin read-only)
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update, delete: if false;
     }
   }
 }

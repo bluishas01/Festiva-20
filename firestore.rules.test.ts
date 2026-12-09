@@ -204,6 +204,34 @@ export const DIRTY_DOZEN_CASES: DirtyPayloadCase[] = [
     expected: 'PERMISSION_DENIED',
     description: 'Public visitor attempting to read pending, paused, or rejected listing',
   },
+  {
+    id: 'DD-23',
+    collection: '/payments/pay_forged',
+    operation: 'create',
+    expected: 'PERMISSION_DENIED',
+    description: 'Client or admin SDK impersonator attempting client-side write to server-only /payments collection',
+  },
+  {
+    id: 'DD-24',
+    collection: '/webhookEvents/mp_123',
+    operation: 'get',
+    expected: 'PERMISSION_DENIED',
+    description: 'Non-admin user attempting to read or write server-only /webhookEvents or /auditLogs',
+  },
+  {
+    id: 'DD-25',
+    collection: '/contracts/ct_formalized',
+    operation: 'update',
+    expected: 'PERMISSION_DENIED',
+    description: 'Contract party attempting to forge paidAmount, pendingBalance, or paymentStatus directly on contract',
+  },
+  {
+    id: 'DD-26',
+    collection: '/transactions/tx_forged_verified',
+    operation: 'create',
+    expected: 'PERMISSION_DENIED',
+    description: 'Client attempting to forge gateway card_gateway_pending or verified transaction directly in Firestore',
+  },
 ];
 
 const PROJECT_ID = 'gen-lang-client-0700778393';
@@ -1071,6 +1099,187 @@ export function registerFirestoreRulesTestSuite() {
 
       // Positive: verified user can clean up allowed asset
       await assertSucceeds(verifiedFileRef.delete());
+    });
+
+    it('blocks client tampering on /payments, /webhookEvents, /auditLogs, contract paidAmount, and verified gateway /transactions (DD-23..DD-26)', async () => {
+      const now = new Date();
+      await seedNamedDoc('events', 'ev_pay_1', {
+        ownerId: 'client_1',
+        name: 'Evento Pagos',
+        category: 'boda',
+        date: '2027-08-20',
+        location: 'Acámbaro',
+        estimatedGuests: 100,
+        budget: 50000,
+        status: 'confirmed',
+        createdAt: now,
+        updatedAt: now,
+      });
+      await seedNamedDoc('quotes', 'quote_pay_1', {
+        eventId: 'ev_pay_1',
+        eventName: 'Evento Pagos',
+        clientId: 'client_1',
+        clientName: 'Ana López',
+        providerId: 'prov_1',
+        providerOwnerId: 'prov_owner_1',
+        providerName: 'Banquetes Sol',
+        requestNotes: 'Banquete completo',
+        proposedAmount: 10000,
+        depositRequired: 3000,
+        status: 'hired',
+        createdAt: now,
+        updatedAt: now,
+      });
+      const v1Sha = sha256Hex('CONTRATO_PAGO_TEST');
+      await seedNamedDoc('contracts', 'ct_pay_1', {
+        folio: 'FST-2026-PAY001',
+        quoteId: 'quote_pay_1',
+        eventId: 'ev_pay_1',
+        clientId: 'client_1',
+        clientName: 'Ana López',
+        providerId: 'prov_1',
+        providerOwnerId: 'prov_owner_1',
+        providerBusinessName: 'Banquetes Sol',
+        serviceCategory: 'banquetes',
+        serviceDescription: 'Banquete 100 personas',
+        eventName: 'Evento Pagos',
+        eventDate: '2027-08-20',
+        eventLocation: 'Acámbaro, Guanajuato',
+        totalAmount: 10000,
+        depositAmount: 3000,
+        balanceAmount: 7000,
+        currency: 'MXN',
+        commissionRate: 0.10,
+        commissionAmount: 1000,
+        cancellationPolicySummary: 'Política activa FESTIVA del 10% sobre cargos retenidos.',
+        termsAndObligations: 'Obligaciones generales de prestación de servicio.',
+        legalNotice: 'Aviso legal aplicable en México conforme al Código de Comercio.',
+        currentVersion: 1,
+        currentVersionId: 'ver_pay_1',
+        currentSha256: v1Sha,
+        integritySeal: fakeSeal('pay_v1'),
+        status: 'formalized',
+        clientAcceptedVersion: 1,
+        providerAcceptedVersion: 1,
+        generatedAtIso: '2026-12-06T12:00:00.000Z',
+        createdAt: now,
+        updatedAt: now,
+      });
+      await seedNamedDoc('payments', 'pay_existing_1', {
+        paymentId: 'pay_existing_1',
+        contractId: 'ct_pay_1',
+        contractFolio: 'FST-2026-PAY001',
+        quoteId: 'quote_pay_1',
+        eventId: 'ev_pay_1',
+        clientId: 'client_1',
+        providerId: 'prov_1',
+        providerOwnerId: 'prov_owner_1',
+        paymentType: 'deposit',
+        expectedAmount: 3000,
+        commissionRate: 0.10,
+        commissionAmount: 300,
+        providerNetAmount: 2700,
+        currency: 'MXN',
+        paymentStatus: 'approved',
+        appliedToContract: true,
+        externalReference: 'pay_existing_1',
+        idempotencyKey: 'idem_1',
+        createdAt: now,
+        updatedAt: now,
+      });
+      await seedNamedDoc('webhookEvents', 'mp_123456', {
+        paymentId: '123456',
+        processed: true,
+        status: 'approved',
+      });
+      await seedNamedDoc('auditLogs', 'aud_1', {
+        adminUid: 'super_1',
+        adminEmail: 'admin@festiva.mx',
+        action: 'EXECUTE_MERCADOPAGO_REFUND',
+        timestamp: '2026-12-06T12:00:00.000Z',
+        result: 'success',
+      });
+
+      const clientDb = openNamedClientDb('client_1', { email: 'client1@festiva.mx', email_verified: true });
+      const outsiderDb = openNamedClientDb('outsider_1', { email: 'other@festiva.mx', email_verified: true });
+      const superAdminDb = openNamedClientDb('super_1', {
+        email: 'admin@festiva.mx',
+        email_verified: true,
+        super_admin: true,
+      });
+
+      // Parties can read their own /payments record; outsiders cannot
+      await assertSucceeds(getDoc(doc(clientDb, 'payments/pay_existing_1')));
+      await assertFails(getDoc(doc(outsiderDb, 'payments/pay_existing_1')));
+
+      // DD-23: Even parties or admins via Client SDK cannot write /payments
+      await assertFails(
+        setDoc(doc(clientDb, 'payments/pay_forged'), {
+          paymentId: 'pay_forged',
+          contractId: 'ct_pay_1',
+          clientId: 'client_1',
+          paymentStatus: 'approved',
+        })
+      );
+      await assertFails(
+        updateDoc(doc(superAdminDb, 'payments/pay_existing_1'), {
+          paymentStatus: 'refunded',
+        })
+      );
+
+      // DD-24: Non-admins cannot read/write /webhookEvents or /auditLogs; admin can read only
+      await assertFails(getDoc(doc(clientDb, 'webhookEvents/mp_123456')));
+      await assertFails(getDoc(doc(clientDb, 'auditLogs/aud_1')));
+      await assertSucceeds(getDoc(doc(superAdminDb, 'webhookEvents/mp_123456')));
+      await assertFails(setDoc(doc(superAdminDb, 'webhookEvents/mp_forged'), { paymentId: '999' }));
+      await assertFails(setDoc(doc(clientDb, 'auditLogs/aud_forged'), { action: 'FORGED' }));
+
+      // DD-25: Client cannot directly forge paidAmount or paymentStatus on formalized contract
+      await assertFails(
+        updateDoc(doc(clientDb, 'contracts/ct_pay_1'), {
+          paidAmount: 10000,
+          pendingBalance: 0,
+          paymentStatus: 'paid',
+          updatedAt: serverTimestamp(),
+        })
+      );
+
+      // DD-26: Client cannot forge verified/gateway transactions directly; manual SPEI recorded succeeds
+      await assertFails(
+        setDoc(doc(clientDb, 'transactions/tx_forged_verified'), {
+          ownerId: 'client_1',
+          eventId: 'ev_pay_1',
+          quoteId: 'quote_pay_1',
+          contractId: 'ct_pay_1',
+          providerName: 'Banquetes Sol',
+          amount: 3000,
+          currency: 'MXN',
+          type: 'deposit',
+          method: 'card_gateway_pending',
+          reference: 'FAKE-MP',
+          status: 'verified',
+          notes: 'Intento de falsificación',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      );
+      await assertSucceeds(
+        setDoc(doc(clientDb, 'transactions/tx_manual_ok'), {
+          ownerId: 'client_1',
+          eventId: 'ev_pay_1',
+          quoteId: '',
+          providerName: 'Banquetes Sol',
+          amount: 3000,
+          currency: 'MXN',
+          type: 'deposit',
+          method: 'bank_transfer',
+          reference: 'SPEI-001',
+          status: 'recorded',
+          notes: '',
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      );
     });
   });
 }

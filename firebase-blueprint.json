@@ -309,6 +309,7 @@
         "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "quoteId": { "type": "string", "maxLength": 128 },
+        "contractId": { "type": "string", "maxLength": 128 },
         "providerName": { "type": "string", "maxLength": 120 },
         "amount": { "type": "number" },
         "currency": { "type": "string", "enum": ["MXN"] },
@@ -434,6 +435,21 @@
         "splitPolicyTier": { "type": "string", "maxLength": 160 },
         "disputeReason": { "type": "string", "maxLength": 500 },
         "advancedSignatureOption": { "type": "string", "maxLength": 200 },
+        "paidAmount": { "type": "number" },
+        "pendingBalance": { "type": "number" },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["", "pending", "partial", "paid", "refunded", "partially_refunded", "under_review", "approved", "rejected", "cancelled"]
+        },
+        "lastPaymentUpdate": { "type": "string", "maxLength": 40 },
+        "mercadoPagoPaymentId": { "type": "string", "maxLength": 128 },
+        "lastVerifiedAmount": { "type": "number" },
+        "refundExecuted": { "type": "boolean" },
+        "refundExecutionPending": { "type": "boolean" },
+        "refundExecutedAt": { "type": "string", "maxLength": 40 },
+        "mercadoPagoRefundId": { "type": "string", "maxLength": 128 },
+        "refundAuthorizedByEmail": { "type": "string", "maxLength": 160 },
+        "refundAuthorizedByUid": { "type": "string", "maxLength": 128 },
         "generatedAtIso": { "type": "string", "minLength": 10, "maxLength": 40 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -544,6 +560,90 @@
         "contractId", "folio", "clientId", "providerOwnerId", "versionNumber",
         "eventType", "actorUid", "actorRole", "actorName", "summary", "documentSha256", "createdAt"
       ]
+    },
+    "PaymentRecord": {
+      "title": "PaymentRecord",
+      "description": "Intención y registro autoritativo de pago en línea conciliado por el servidor en FESTIVA.",
+      "type": "object",
+      "properties": {
+        "paymentId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "contractId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "contractFolio": { "type": "string", "minLength": 8, "maxLength": 40 },
+        "quoteId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "providerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "providerOwnerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "paymentType": { "type": "string", "enum": ["deposit", "partial", "final"] },
+        "expectedAmount": { "type": "number" },
+        "verifiedAmount": { "type": "number" },
+        "refundedAmount": { "type": "number" },
+        "commissionRate": { "type": "number" },
+        "commissionAmount": { "type": "number" },
+        "providerNetAmount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["MXN"] },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["pending", "approved", "rejected", "cancelled", "refunded", "partially_refunded", "under_review"]
+        },
+        "appliedToContract": { "type": "boolean" },
+        "refundAppliedAmount": { "type": "number" },
+        "mercadoPagoPreferenceId": { "type": "string", "maxLength": 128 },
+        "mercadoPagoPaymentId": { "type": "string", "maxLength": 128 },
+        "initPoint": { "type": "string", "maxLength": 500 },
+        "sandboxInitPoint": { "type": "string", "maxLength": 500 },
+        "externalReference": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "anomalyReason": { "type": "string", "maxLength": 500 },
+        "verifiedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "paymentId", "contractId", "contractFolio", "quoteId", "eventId",
+        "clientId", "providerId", "providerOwnerId", "paymentType",
+        "expectedAmount", "commissionRate", "commissionAmount", "providerNetAmount",
+        "currency", "paymentStatus", "appliedToContract", "externalReference",
+        "idempotencyKey", "createdAt", "updatedAt"
+      ]
+    },
+    "WebhookEvent": {
+      "title": "WebhookEvent",
+      "description": "Registro idempotente de eventos webhook de Mercado Pago procesados por el servidor.",
+      "type": "object",
+      "properties": {
+        "paymentId": { "type": "string", "maxLength": 128 },
+        "internalPaymentId": { "type": "string", "maxLength": 128 },
+        "contractId": { "type": "string", "maxLength": 128 },
+        "externalReference": { "type": "string", "maxLength": 128 },
+        "verifiedAmount": { "type": "number" },
+        "processed": { "type": "boolean" },
+        "status": { "type": "string", "maxLength": 60 },
+        "discrepancy": { "type": "boolean" },
+        "anomalyReason": { "type": "string", "maxLength": 500 },
+        "lastError": { "type": "string", "maxLength": 500 },
+        "lastErrorAt": { "type": "string", "maxLength": 40 },
+        "processedAt": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["paymentId"]
+    },
+    "PaymentAuditLog": {
+      "title": "PaymentAuditLog",
+      "description": "Bitácora autoritativa de reembolsos y conciliaciones financieras escritas desde el servidor.",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string", "maxLength": 128 },
+        "adminEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "action": { "type": "string", "maxLength": 120 },
+        "contractId": { "type": "string", "maxLength": 128 },
+        "paymentId": { "type": "string", "maxLength": 128 },
+        "refundId": { "type": "string", "maxLength": 128 },
+        "amount": { "type": "number" },
+        "reason": { "type": "string", "maxLength": 300 },
+        "timestamp": { "type": "string", "maxLength": 40 },
+        "result": { "type": "string", "maxLength": 40 }
+      },
+      "required": ["adminUid", "adminEmail", "action", "timestamp", "result"]
     }
   },
   "firestore": {
@@ -638,6 +738,18 @@
     "/contractEvents/{eventId}": {
       "schema": { "$ref": "#/entities/ContractEvent" },
       "description": "Historial de auditoría de eventos y trazabilidad de cada contrato."
+    },
+    "/payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentRecord" },
+      "description": "Registro autoritativo de intenciones y verificaciones de pago en línea (escritura exclusiva del servidor)."
+    },
+    "/webhookEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/WebhookEvent" },
+      "description": "Bitácora de idempotencia de notificaciones webhook de Mercado Pago (solo lectura administrativa)."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/PaymentAuditLog" },
+      "description": "Auditoría inmutable de reembolsos y conciliaciones financieras ejecutadas en el servidor."
     }
   }
 }

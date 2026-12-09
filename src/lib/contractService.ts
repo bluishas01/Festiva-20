@@ -4,12 +4,12 @@ import {
   getDoc,
   serverTimestamp,
   setDoc,
-  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import { db, getAuthHeaders, handleFirestoreError, OperationType } from './firebase';
 import {
   ACTIVE_CANCELLATION_POLICY_SUMMARY,
+  buildCanonicalContractText,
   DEFAULT_TERMS_AND_OBLIGATIONS,
   MEXICAN_LEGAL_COMPLIANCE_NOTICE,
 } from './contractEngine';
@@ -29,7 +29,7 @@ import type {
 
 function makeId(prefix: string): string {
   const rand = Math.random().toString(36).slice(2, 8);
-  return `${prefix}_${Date.now()}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
+  return `${prefix}_${Date.now()}_${rand}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
 }
 
 async function postAuthedJson<T>(url: string, body: unknown): Promise<T> {
@@ -63,6 +63,86 @@ export interface PreparedContractResponse {
   integritySeal: string;
 }
 
+export async function repairMissingContractVersion(params: {
+  contract: ContractRecord;
+  actorUid: string;
+  actorName?: string;
+  actorRole?: 'client' | 'provider' | 'admin';
+}): Promise<ContractVersion> {
+  const { contract } = params;
+  const versionId = contract.currentVersionId || makeId(`${contract.id}_v${contract.currentVersion || 1}`);
+  const role: 'client' | 'provider' | 'admin' =
+    params.actorRole || (params.actorUid === contract.clientId ? 'client' : 'provider');
+
+  const canonicalText = buildCanonicalContractText({
+    folio: contract.folio,
+    quoteId: contract.quoteId,
+    eventId: contract.eventId,
+    versionNumber: contract.currentVersion || 1,
+    generatedAtIso: contract.generatedAtIso,
+    clientId: contract.clientId,
+    clientName: contract.clientName || 'Cliente FESTIVA',
+    clientEmail: contract.clientEmail || '',
+    clientPhone: contract.clientPhone || '',
+    providerId: contract.providerId,
+    providerOwnerId: contract.providerOwnerId,
+    providerBusinessName: contract.providerBusinessName || 'Proveedor FESTIVA',
+    providerEmail: contract.providerEmail || '',
+    providerPhone: contract.providerPhone || '',
+    providerCity: contract.providerCity || 'Acámbaro, Guanajuato',
+    serviceCategory: contract.serviceCategory || 'Servicios para eventos',
+    serviceDescription: contract.serviceDescription || 'Prestación de servicios conforme a propuesta aceptada en FESTIVA.',
+    eventName: contract.eventName || 'Evento FESTIVA',
+    eventDate: contract.eventDate || 'Por confirmar',
+    eventTime: contract.eventTime || '',
+    eventLocation: contract.eventLocation || 'Por confirmar',
+    totalAmount: contract.totalAmount,
+    depositAmount: contract.depositAmount,
+    balanceAmount: contract.balanceAmount,
+    commissionRate: contract.commissionRate,
+    commissionAmount: contract.commissionAmount,
+    cancellationPolicySummary: contract.cancellationPolicySummary || ACTIVE_CANCELLATION_POLICY_SUMMARY,
+    termsAndObligations: contract.termsAndObligations || DEFAULT_TERMS_AND_OBLIGATIONS,
+    legalNotice: contract.legalNotice || MEXICAN_LEGAL_COMPLIANCE_NOTICE,
+    advancedSignatureOption: contract.advancedSignatureOption || '',
+  });
+
+  const versionDoc = {
+    contractId: contract.id,
+    folio: contract.folio,
+    versionNumber: contract.currentVersion || 1,
+    clientId: contract.clientId,
+    providerOwnerId: contract.providerOwnerId,
+    createdByUid: params.actorUid,
+    createdByRole: role,
+    changeSummary: 'Generación automática inicial al confirmar contratación.',
+    canonicalText,
+    documentSha256: contract.currentSha256,
+    integritySeal: contract.integritySeal,
+    totalAmount: contract.totalAmount,
+    depositAmount: contract.depositAmount,
+    balanceAmount: contract.balanceAmount,
+    commissionRate: contract.commissionRate,
+    commissionAmount: contract.commissionAmount,
+    serviceDescription: (contract.serviceDescription || 'Prestación de servicios conforme a cotización confirmada.').slice(0, 2500),
+    eventDate: (contract.eventDate || 'Por confirmar').slice(0, 30),
+    eventTime: (contract.eventTime || '').slice(0, 20),
+    eventLocation: (contract.eventLocation || 'Por confirmar').slice(0, 200),
+    cancellationPolicySummary: contract.cancellationPolicySummary || ACTIVE_CANCELLATION_POLICY_SUMMARY,
+    termsAndObligations: contract.termsAndObligations || DEFAULT_TERMS_AND_OBLIGATIONS,
+    advancedSignatureOption: contract.advancedSignatureOption || '',
+    generatedAtIso: contract.generatedAtIso,
+    createdAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'contractVersions', versionId), versionDoc);
+    return { id: versionId, ...versionDoc } as ContractVersion;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `contractVersions/${versionId}`);
+  }
+}
+
 export async function generateContractFromQuote(params: {
   quote: Quote;
   actorUid: string;
@@ -73,53 +153,108 @@ export async function generateContractFromQuote(params: {
   eventRecord?: FestivaEvent | null;
   providerRecord?: ProviderProfile | null;
   initialStatus?: 'draft' | 'pending_provider' | 'pending_client';
-}): Promise<{ contractId: string; folio: string; alreadyExisted: boolean }> {
+}): Promise<{
+  contractId: string;
+  folio: string;
+  alreadyExisted: boolean;
+  contract: ContractRecord;
+  version?: ContractVersion;
+}> {
   const { quote } = params;
   const contractId = `ct_${quote.id}`.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  const safeActorName = (params.actorName || '').trim().slice(0, 120) || 'Usuario FESTIVA';
+
   const existingSnap = await getDoc(doc(db, 'contracts', contractId));
   if (existingSnap.exists()) {
-    const existingData = existingSnap.data() as ContractRecord;
-    return { contractId, folio: existingData.folio, alreadyExisted: true };
+    const existingContract = { id: existingSnap.id, ...(existingSnap.data() as Omit<ContractRecord, 'id'>) };
+    let existingVersion: ContractVersion | undefined;
+    if (existingContract.currentVersionId) {
+      const verSnap = await getDoc(doc(db, 'contractVersions', existingContract.currentVersionId));
+      if (verSnap.exists()) {
+        existingVersion = { id: verSnap.id, ...(verSnap.data() as Omit<ContractVersion, 'id'>) };
+      } else {
+        existingVersion = await repairMissingContractVersion({
+          contract: existingContract,
+          actorUid: params.actorUid,
+          actorName: safeActorName,
+          actorRole: params.actorRole,
+        });
+      }
+    }
+    return {
+      contractId,
+      folio: existingContract.folio,
+      alreadyExisted: true,
+      contract: existingContract,
+      version: existingVersion,
+    };
   }
 
-  const totalAmount = Number(quote.proposedAmount) || 0;
+  const totalAmount = Math.max(0, Number(quote.proposedAmount) || 0);
   const depositAmount = Math.min(totalAmount, Math.max(0, Number(quote.depositRequired) || 0));
-  const serviceDescription = [
-    quote.requestedPackage ? `Paquete: ${quote.requestedPackage}.` : '',
+  const rawDescription = [
+    quote.requestedPackage ? `Paquete o servicio: ${quote.requestedPackage}.` : '',
     quote.proposalDetails || '',
     quote.requestNotes ? `Alcance solicitado: ${quote.requestNotes}` : '',
   ]
     .filter(Boolean)
     .join('\n')
-    .slice(0, 2500);
+    .trim();
 
-  const clientEmail =
+  const serviceDescription = (
+    rawDescription.length >= 3
+      ? rawDescription
+      : 'Prestación de servicios conforme a propuesta confirmada en FESTIVA.'
+  ).slice(0, 2500);
+
+  const safeClientName =
+    (quote.clientName || params.clientProfile?.displayName || 'Cliente FESTIVA').trim().slice(0, 120) ||
+    'Cliente FESTIVA';
+  const safeProviderName =
+    (quote.providerName || params.providerRecord?.businessName || 'Proveedor FESTIVA').trim().slice(0, 140) ||
+    'Proveedor FESTIVA';
+  const safeEventName =
+    (quote.eventName || params.eventRecord?.name || 'Evento FESTIVA').trim().slice(0, 160) ||
+    'Evento FESTIVA';
+  const safeEventDate =
+    (quote.eventDate || params.eventRecord?.date || new Date().toISOString().slice(0, 10)).trim().slice(0, 30) ||
+    'Por confirmar';
+  const safeEventLocation =
+    (quote.eventLocation || params.eventRecord?.location || params.providerRecord?.city || 'Acámbaro, Guanajuato')
+      .trim()
+      .slice(0, 200) || 'Por confirmar';
+  const safeServiceCategory = (quote.serviceCategory || 'Servicios para eventos').trim().slice(0, 80) || 'Servicios para eventos';
+
+  const clientEmail = (
     params.clientProfile?.email ||
-    (params.actorUid === quote.clientId ? params.clientEmailFallback || '' : '');
-  const clientPhone = params.clientProfile?.phone || '';
+    (params.actorUid === quote.clientId ? params.clientEmailFallback || '' : '')
+  )
+    .trim()
+    .slice(0, 160);
+  const clientPhone = (params.clientProfile?.phone || '').trim().slice(0, 30);
 
   const prepared = await postAuthedJson<PreparedContractResponse>('/api/contracts/prepare', {
     quoteId: quote.id,
     eventId: quote.eventId,
     versionNumber: 1,
     clientId: quote.clientId,
-    clientName: quote.clientName,
+    clientName: safeClientName,
     clientEmail,
     clientPhone,
     providerId: quote.providerId,
     providerOwnerId: quote.providerOwnerId,
-    providerBusinessName: quote.providerName,
+    providerBusinessName: safeProviderName,
     providerEmail: params.providerRecord?.contactEmail || '',
     providerPhone: params.providerRecord?.contactPhone || params.providerRecord?.whatsapp || '',
     providerCity: params.providerRecord
       ? `${params.providerRecord.city}, ${params.providerRecord.state}`
       : 'Acámbaro, Guanajuato',
-    serviceCategory: quote.serviceCategory || 'Servicios para eventos',
-    serviceDescription: serviceDescription || 'Prestación de servicios conforme a propuesta aceptada en FESTIVA.',
-    eventName: quote.eventName,
-    eventDate: quote.eventDate || params.eventRecord?.date || 'Por confirmar',
+    serviceCategory: safeServiceCategory,
+    serviceDescription,
+    eventName: safeEventName,
+    eventDate: safeEventDate,
     eventTime: params.eventRecord?.time || '',
-    eventLocation: quote.eventLocation || params.eventRecord?.location || 'Por confirmar',
+    eventLocation: safeEventLocation,
     totalAmount,
     depositAmount,
     cancellationPolicySummary: ACTIVE_CANCELLATION_POLICY_SUMMARY,
@@ -134,24 +269,26 @@ export async function generateContractFromQuote(params: {
     quoteId: quote.id,
     eventId: quote.eventId,
     clientId: quote.clientId,
-    clientName: quote.clientName.slice(0, 120),
-    clientEmail: clientEmail.slice(0, 160),
-    clientPhone: clientPhone.slice(0, 30),
+    clientName: safeClientName,
+    clientEmail,
+    clientPhone,
     providerId: quote.providerId,
     providerOwnerId: quote.providerOwnerId,
-    providerBusinessName: quote.providerName.slice(0, 140),
-    providerEmail: (params.providerRecord?.contactEmail || '').slice(0, 160),
-    providerPhone: (params.providerRecord?.contactPhone || params.providerRecord?.whatsapp || '').slice(0, 30),
+    providerBusinessName: safeProviderName,
+    providerEmail: (params.providerRecord?.contactEmail || '').trim().slice(0, 160),
+    providerPhone: (params.providerRecord?.contactPhone || params.providerRecord?.whatsapp || '').trim().slice(0, 30),
     providerCity: (params.providerRecord
       ? `${params.providerRecord.city}, ${params.providerRecord.state}`
       : 'Acámbaro, Guanajuato'
-    ).slice(0, 100),
-    serviceCategory: (quote.serviceCategory || 'Servicios para eventos').slice(0, 80),
-    serviceDescription: (serviceDescription || 'Prestación de servicios conforme a cotización confirmada.').slice(0, 2500),
-    eventName: quote.eventName.slice(0, 160),
-    eventDate: (quote.eventDate || params.eventRecord?.date || 'Por confirmar').slice(0, 30),
-    eventTime: (params.eventRecord?.time || '').slice(0, 20),
-    eventLocation: (quote.eventLocation || params.eventRecord?.location || 'Por confirmar').slice(0, 200),
+    )
+      .trim()
+      .slice(0, 100),
+    serviceCategory: safeServiceCategory,
+    serviceDescription,
+    eventName: safeEventName,
+    eventDate: safeEventDate,
+    eventTime: (params.eventRecord?.time || '').trim().slice(0, 20),
+    eventLocation: safeEventLocation,
     totalAmount: prepared.totalAmount,
     depositAmount: prepared.depositAmount,
     balanceAmount: prepared.balanceAmount,
@@ -184,38 +321,40 @@ export async function generateContractFromQuote(params: {
     updatedAt: serverTimestamp(),
   };
 
+  const versionDoc = {
+    contractId,
+    folio: prepared.folio,
+    versionNumber: 1,
+    clientId: quote.clientId,
+    providerOwnerId: quote.providerOwnerId,
+    createdByUid: params.actorUid,
+    createdByRole: params.actorRole,
+    changeSummary: 'Generación automática inicial al confirmar contratación.',
+    canonicalText: prepared.canonicalText,
+    documentSha256: prepared.documentSha256,
+    integritySeal: prepared.integritySeal,
+    totalAmount: prepared.totalAmount,
+    depositAmount: prepared.depositAmount,
+    balanceAmount: prepared.balanceAmount,
+    commissionRate: prepared.commissionRate,
+    commissionAmount: prepared.commissionAmount,
+    serviceDescription: contractDoc.serviceDescription,
+    eventDate: contractDoc.eventDate,
+    eventTime: contractDoc.eventTime,
+    eventLocation: contractDoc.eventLocation,
+    cancellationPolicySummary: prepared.cancellationPolicySummary,
+    termsAndObligations: prepared.termsAndObligations,
+    advancedSignatureOption: '',
+    generatedAtIso: prepared.generatedAtIso,
+    createdAt: serverTimestamp(),
+  };
+
   try {
     // Write parent contract first so security rules on child/audit collections can verify exists(/contracts/{id})
     await setDoc(doc(db, 'contracts', contractId), contractDoc);
 
     const batch = writeBatch(db);
-    batch.set(doc(db, 'contractVersions', versionId), {
-      contractId,
-      folio: prepared.folio,
-      versionNumber: 1,
-      clientId: quote.clientId,
-      providerOwnerId: quote.providerOwnerId,
-      createdByUid: params.actorUid,
-      createdByRole: params.actorRole,
-      changeSummary: 'Generación automática inicial al confirmar contratación.',
-      canonicalText: prepared.canonicalText,
-      documentSha256: prepared.documentSha256,
-      integritySeal: prepared.integritySeal,
-      totalAmount: prepared.totalAmount,
-      depositAmount: prepared.depositAmount,
-      balanceAmount: prepared.balanceAmount,
-      commissionRate: prepared.commissionRate,
-      commissionAmount: prepared.commissionAmount,
-      serviceDescription: contractDoc.serviceDescription,
-      eventDate: contractDoc.eventDate,
-      eventTime: contractDoc.eventTime,
-      eventLocation: contractDoc.eventLocation,
-      cancellationPolicySummary: prepared.cancellationPolicySummary,
-      termsAndObligations: prepared.termsAndObligations,
-      advancedSignatureOption: '',
-      generatedAtIso: prepared.generatedAtIso,
-      createdAt: serverTimestamp(),
-    });
+    batch.set(doc(db, 'contractVersions', versionId), versionDoc);
 
     const evId = makeId('ce');
     batch.set(doc(db, 'contractEvents', evId), {
@@ -227,21 +366,21 @@ export async function generateContractFromQuote(params: {
       eventType: 'generated' as ContractEventType,
       actorUid: params.actorUid,
       actorRole: params.actorRole,
-      actorName: params.actorName.slice(0, 120),
+      actorName: safeActorName,
       summary: `Contrato ${prepared.folio} v1 generado automáticamente (${status === 'draft' ? 'Borrador' : 'Pendiente de aceptación'}).`,
       documentSha256: prepared.documentSha256,
       createdAt: serverTimestamp(),
     });
 
-    // Notify both parties (or counterparty) when signature is required
+    // Notify both parties when signature/acceptance is required
     if (status !== 'draft') {
       const counterpartyUid =
         params.actorUid === quote.clientId ? quote.providerOwnerId : quote.clientId;
       if (counterpartyUid && counterpartyUid !== 'demo') {
         batch.set(doc(collection(db, 'notifications')), {
           userId: counterpartyUid,
-          title: `Contrato pendiente de firma (${prepared.folio})`.slice(0, 120),
-          body: `${quote.eventName} · Requiere tu revisión y aceptación electrónica en FESTIVA.`.slice(0, 300),
+          title: `Contrato generado (${prepared.folio})`.slice(0, 120),
+          body: `${safeEventName} · Revisa los términos y condiciones y acepta el contrato en FESTIVA.`.slice(0, 300),
           type: 'contract',
           read: false,
           linkTab: 'contracts',
@@ -252,7 +391,7 @@ export async function generateContractFromQuote(params: {
       batch.set(doc(collection(db, 'notifications')), {
         userId: params.actorUid,
         title: `Contrato ${prepared.folio} generado`.slice(0, 120),
-        body: `Ya puedes revisar el contrato de ${quote.providerName} y registrar tu aceptación electrónica.`.slice(0, 300),
+        body: `Ya está listo el contrato con ${safeProviderName}. Revísalo y confirma tu aceptación.`.slice(0, 300),
         type: 'contract',
         read: false,
         linkTab: 'contracts',
@@ -262,7 +401,24 @@ export async function generateContractFromQuote(params: {
     }
 
     await batch.commit();
-    return { contractId, folio: prepared.folio, alreadyExisted: false };
+    const contractRecord: ContractRecord = {
+      id: contractId,
+      ...contractDoc,
+      createdAt: prepared.generatedAtIso,
+      updatedAt: prepared.generatedAtIso,
+    };
+    const versionRecord: ContractVersion = {
+      id: versionId,
+      ...versionDoc,
+      createdAt: prepared.generatedAtIso,
+    };
+    return {
+      contractId,
+      folio: prepared.folio,
+      alreadyExisted: false,
+      contract: contractRecord,
+      version: versionRecord,
+    };
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `contracts/${contractId}`);
   }
@@ -584,62 +740,12 @@ export async function cancelContractWithSplit(params: {
   amountCovered: number;
   mutualForceMajeure: boolean;
 }): Promise<CancellationSplitResult> {
-  const split = await previewCancellationSplit({
-    contract: params.contract,
-    amountCovered: params.amountCovered,
-    cancelledByRole: params.cancelledByRole,
+  const res = await postAuthedJson<{ split: CancellationSplitResult }>('/api/contracts/cancel', {
+    contractId: params.contract.id,
+    cancellationReason: params.cancellationReason,
     mutualForceMajeure: params.mutualForceMajeure,
   });
-
-  const counterpartyUid =
-    params.cancelledByRole === 'client' ? params.contract.providerOwnerId : params.contract.clientId;
-
-  try {
-    const batch = writeBatch(db);
-    batch.update(doc(db, 'contracts', params.contract.id), {
-      status: 'cancelled',
-      cancellationReason: params.cancellationReason.trim().slice(0, 500),
-      cancelledByRole: params.cancelledByRole,
-      splitClientRefund: split.splitClientRefund,
-      splitProviderPayout: split.splitProviderPayout,
-      splitPlatformFee: split.splitPlatformFee,
-      splitPolicyTier: split.splitPolicyTier.slice(0, 160),
-      updatedAt: serverTimestamp(),
-    });
-
-    batch.set(doc(db, 'contractEvents', makeId('ce')), {
-      contractId: params.contract.id,
-      folio: params.contract.folio,
-      clientId: params.contract.clientId,
-      providerOwnerId: params.contract.providerOwnerId,
-      versionNumber: params.contract.currentVersion,
-      eventType: 'cancelled' as ContractEventType,
-      actorUid: params.actorUid,
-      actorRole: params.cancelledByRole,
-      actorName: params.actorName.slice(0, 120),
-      summary: `Contrato cancelado (${split.splitPolicyTier}). Cliente: $${split.splitClientRefund.toFixed(2)} | Proveedor: $${split.splitProviderPayout.toFixed(2)} | FESTIVA: $${split.splitPlatformFee.toFixed(2)} MXN.`,
-      documentSha256: params.contract.currentSha256,
-      createdAt: serverTimestamp(),
-    });
-
-    if (counterpartyUid && counterpartyUid !== 'demo') {
-      batch.set(doc(collection(db, 'notifications')), {
-        userId: counterpartyUid,
-        title: `Contrato cancelado (${params.contract.folio})`.slice(0, 120),
-        body: `Se registró la cancelación y el desglose dividido de montos en FESTIVA.`,
-        type: 'contract',
-        read: false,
-        linkTab: 'contracts',
-        contractId: params.contract.id,
-        createdAt: serverTimestamp(),
-      });
-    }
-
-    await batch.commit();
-    return split;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `contracts/${params.contract.id}`);
-  }
+  return res.split;
 }
 
 export async function updateContractLifecycleState(params: {

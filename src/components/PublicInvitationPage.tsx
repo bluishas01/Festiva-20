@@ -2,10 +2,10 @@ import React, { useEffect, useState } from 'react';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { QRCodeSVG } from 'qrcode.react';
 import { CalendarDays, Clock, MapPin, CheckCircle2, Share2, ArrowLeft } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db } from '../lib/firebase';
 import { formatDateEs, type DigitalInvitation } from '../types/festiva';
-import { LoadingSkeleton } from './UIStates';
-import { AppleDrawing, AppleMiniPair } from './AppleIllustrations';
+import { LoadingSkeleton } from './ui/UIStates';
+import { FestivaMarkSVG } from './ui/FestivaLogo';
 
 interface PublicInvitationPageProps {
   inviteId: string;
@@ -64,7 +64,6 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({ invi
   useEffect(() => {
     let active = true;
     async function load() {
-      const path = `invitations/${inviteId}`;
       try {
         const snap = await getDoc(doc(db, 'invitations', inviteId));
         if (!active) return;
@@ -73,9 +72,8 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({ invi
         } else {
           setInvitation({ id: snap.id, ...(snap.data() as Omit<DigitalInvitation, 'id'>) });
         }
-      } catch (err) {
+      } catch {
         if (active) setNotFound(true);
-        handleFirestoreError(err, OperationType.GET, path);
       } finally {
         if (active) setLoading(false);
       }
@@ -129,7 +127,7 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({ invi
         <div className="max-w-md overflow-hidden rounded-3xl border border-[#E5D7D3] bg-white text-center shadow-xs">
           <div className="h-2 w-full festiva-leaf-ribbon" aria-hidden="true" />
           <div className="p-8">
-            <AppleDrawing className="mx-auto h-20 w-20" />
+            <FestivaMarkSVG className="mx-auto h-16 w-16" />
             <h1 className="mt-2 font-display text-2xl font-extrabold text-[#1F1112]">Invitación no disponible</h1>
             <p className="mt-2 text-sm text-[#6E5A58]">
               Este enlace ya no existe o fue retirado por quien organiza el evento.
@@ -189,7 +187,7 @@ export const PublicInvitationPage: React.FC<PublicInvitationPageProps> = ({ invi
                   {invitation.eventName}
                 </h1>
               </div>
-              <AppleMiniPair className="h-10 w-14 shrink-0" />
+              <FestivaMarkSVG className="h-9 w-9 shrink-0" />
             </div>
             {invitation.hostName && (
               <p className={`mt-2 text-sm ${theme.muted}`}>Te invita: {invitation.hostName}</p>

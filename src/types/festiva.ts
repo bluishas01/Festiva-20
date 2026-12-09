@@ -343,6 +343,7 @@ export interface FestivaTransaction {
   ownerId: string;
   eventId: string;
   quoteId?: string;
+  contractId?: string;
   providerName?: string;
   amount: number;
   currency: 'MXN';
@@ -439,16 +440,122 @@ export interface ContractRecord {
   splitProviderPayout?: number;
   splitPlatformFee?: number;
   splitPolicyTier?: string;
+  cancellationAuthority?: 'server';
+  cancellationPolicyVersion?: string;
+  cancellationCalculatedAtIso?: string;
+  cancellationBasePaidAmount?: number;
+  cancellationMutualForceMajeure?: boolean;
+  cancelledByUid?: string;
   refundExecuted?: boolean;
   refundExecutionPending?: boolean;
+  refundExecutedAt?: string;
   mercadoPagoRefundId?: string;
+  refundedAmountTotal?: number;
   refundAuthorizedByEmail?: string;
   refundAuthorizedByUid?: string;
+  paidAmount?: number;
+  pendingBalance?: number;
+  paymentStatus?: string;
+  lastPaymentUpdate?: string;
+  mercadoPagoPaymentId?: string;
+  lastVerifiedAmount?: number;
+  commissionInformativeAmount?: number;
+  commissionEarnedAmount?: number;
+  activePaymentId?: string;
+  activePaymentType?: PaymentType | '';
+  activePaymentAmount?: number;
+  activePaymentAttempt?: number;
+  activePaymentNonce?: string;
+  activePaymentLockUntil?: string;
+  nextPaymentAttemptSeq?: number;
+  financialIncident?: boolean;
+  financialIncidentStatus?: string;
+  financialIncidentReason?: string;
+  financialIncidentPaymentId?: string;
+  financialIncidentUpdatedAt?: string;
   disputeReason?: string;
   advancedSignatureOption?: string;
   generatedAtIso: string;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export type PaymentType = 'deposit' | 'partial' | 'final';
+
+export type PaymentStatus =
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'cancelled'
+  | 'refunded'
+  | 'partially_refunded'
+  | 'under_review';
+
+export interface PaymentRecord {
+  id: string;
+  paymentId: string;
+  contractId: string;
+  contractFolio: string;
+  quoteId: string;
+  eventId: string;
+  clientId: string;
+  providerId: string;
+  providerOwnerId: string;
+  paymentType: PaymentType;
+  attemptNumber?: number;
+  attemptNonce?: string;
+  preferenceState?: 'creating' | 'ready' | 'failed';
+  creationLockUntil?: string;
+  expectedAmount: number;
+  verifiedAmount?: number;
+  refundedAmount?: number;
+  commissionRate: number;
+  commissionAmount: number;
+  refundedCommissionAmount?: number;
+  netCommissionEarned?: number;
+  providerNetAmount: number;
+  currency: 'MXN';
+  paymentStatus: PaymentStatus;
+  appliedToContract: boolean;
+  refundAppliedAmount?: number;
+  mercadoPagoPreferenceId?: string;
+  mercadoPagoPaymentId?: string;
+  initPoint?: string;
+  sandboxInitPoint?: string;
+  externalReference: string;
+  idempotencyKey: string;
+  anomalyReason?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  verifiedAt?: string;
+}
+
+export type RefundIntentStatus =
+  | 'pending_gateway'
+  | 'reconciled'
+  | 'failed';
+
+export interface RefundIntentRecord {
+  id: string;
+  refundIntentId: string;
+  contractId: string;
+  internalPaymentId: string;
+  mercadoPagoPaymentId: string;
+  amount: number;
+  currency: 'MXN';
+  idempotencyKey: string;
+  status: RefundIntentStatus;
+  baselineRefundedAmountOnMp: number;
+  baselineRefundIds: string[];
+  mercadoPagoRefundId?: string;
+  mercadoPagoRefundStatus?: string;
+  reason?: string;
+  adminUid: string;
+  adminEmail: string;
+  lastError?: string;
+  createdAtIso: string;
+  updatedAtIso: string;
+  reconciledAtIso?: string;
 }
 
 export interface ContractVersion {
@@ -555,31 +662,6 @@ export const OPERATING_ZONE = {
   state: 'Guanajuato',
   label: 'Acámbaro, Guanajuato',
 } as const;
-
-export const DEMO_PROVIDERS: ProviderProfile[] = [];
-
-export interface DemoEventItem extends FestivaEvent {
-  isDemo: true;
-}
-
-export const DEMO_DASHBOARD_EVENTS: DemoEventItem[] = [];
-
-export const DEMO_BUDGET_ITEMS: Array<{
-  id: string;
-  concept: string;
-  category: string;
-  providerName: string;
-  totalAmount: number;
-  paidAmount: number;
-  statusLabel: string;
-}> = [];
-
-export const DEMO_DASHBOARD_METRICS = {
-  totalBudget: 0,
-  registeredExpenses: 0,
-  pendingQuotes: 0,
-  hiredProviders: 0,
-};
 
 export function formatMXN(value: number): string {
   const safe = Number.isFinite(value) ? value : 0;

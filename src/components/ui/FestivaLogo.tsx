@@ -1,5 +1,26 @@
 import React from 'react';
-import { AppleMarkSVG } from './AppleIllustrations';
+
+interface FestivaMarkProps {
+  className?: string;
+}
+
+export const FestivaMarkSVG: React.FC<FestivaMarkProps> = ({ className = 'h-7 w-7' }) => (
+  <svg
+    viewBox="0 0 512 512"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    <rect x="24" y="24" width="464" height="464" rx="112" fill="#1F1112" />
+    <rect x="24" y="24" width="464" height="464" rx="112" stroke="#2E7D32" strokeWidth="18" />
+    <path
+      d="M168 136H346V194H228V242H316V298H228V386H168V136Z"
+      fill="#FAF7F5"
+    />
+    <circle cx="332" cy="346" r="44" fill="#C81E2B" stroke="#E8B968" strokeWidth="14" />
+  </svg>
+);
 
 interface FestivaLogoProps {
   size?: 'sm' | 'md' | 'lg';
@@ -14,13 +35,13 @@ export const FestivaLogo: React.FC<FestivaLogoProps> = ({
 }) => {
   const wordmarkClass =
     size === 'sm' ? 'text-xl' : size === 'lg' ? 'text-3xl' : 'text-2xl';
-  const appleClass =
+  const markClass =
     size === 'sm' ? 'h-6 w-6' : size === 'lg' ? 'h-9 w-9' : 'h-7 w-7';
 
   return (
     <span className="inline-flex flex-col leading-none whitespace-nowrap shrink-0 select-none">
       <span className="inline-flex items-center gap-1.5">
-        <AppleMarkSVG className={`${appleClass} shrink-0`} />
+        <FestivaMarkSVG className={`${markClass} shrink-0`} />
         <span
           className={`font-display ${wordmarkClass} font-extrabold tracking-[0.06em] ${
             inverted ? 'text-white' : 'text-[#1F1112]'
@@ -82,9 +103,9 @@ export const FestivaMonogram: React.FC<FestivaMonogramProps> = ({
   return (
     <div
       aria-hidden="true"
-      className={`inline-flex items-center justify-center border border-[#B9DFBC] bg-[#EDF7EE] shrink-0 select-none ${sizeClass} ${radiusClass} ${className}`}
+      className={`inline-flex items-center justify-center border border-[#E5D7D3] bg-[#FDF1F2] shrink-0 select-none ${sizeClass} ${radiusClass} ${className}`}
     >
-      <AppleMarkSVG className={iconSizeClass} />
+      <FestivaMarkSVG className={iconSizeClass} />
     </div>
   );
 };

@@ -18,10 +18,10 @@ import {
   X,
   Briefcase,
 } from 'lucide-react';
-import { PWAInstallButton } from './PWAControls';
-import { FestivaLogo, FestivaMonogram } from './FestivaLogo';
-import { AppleDrawing, AppleMiniPair, AppleSilhouettesBackground } from './AppleIllustrations';
-import { FestivaButton, FestivaCard } from './FestivaUI';
+import { PWAInstallButton } from './ui/PWAControls';
+import { FestivaLogo, FestivaMarkSVG, FestivaMonogram } from './ui/FestivaLogo';
+import { FestivaButton, FestivaCard } from './ui/FestivaUI';
+import heroGardenImg from '../assets/images/festiva_hero_garden_1795774237814.jpg';
 import {
   formatMXN,
   getCategoryName,
@@ -66,7 +66,6 @@ export const LandingView: React.FC<LandingViewProps> = ({
 
   return (
     <div className="relative min-h-screen bg-[#FAF7F5] text-[#1F1112] pb-24 lg:pb-0">
-      <AppleSilhouettesBackground />
       {/* Top Bar with Green Leaf Crown at the very top */}
       <header className="sticky top-0 z-35 border-t-4 border-[#2E7D32] border-b border-[#E5D7D3] bg-white/95 backdrop-blur-md pt-safe">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 h-14 sm:h-16">
@@ -145,7 +144,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
         </div>
       </header>
 
-      {/* Welcome Hero Card with Green Leaf Top Ribbon & Drawn Apples */}
+      {/* Welcome Hero Card with Green Accent Ribbon */}
       <section className="mx-auto max-w-5xl px-4 sm:px-6 pt-8 sm:pt-12 pb-6">
         <div className="overflow-hidden rounded-3xl border border-[#E5D7D3] bg-white shadow-xl">
           {/* Green leaf top bar */}
@@ -153,7 +152,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
 
           <div className="p-6 sm:p-10 space-y-8 text-center">
             <div className="mx-auto flex flex-col items-center space-y-3">
-              <AppleDrawing className="h-14 w-14 text-[#C81E2B]" />
+              <FestivaMarkSVG className="h-12 w-12" />
               <FestivaLogo size="lg" />
               <p className="text-xs sm:text-sm font-bold uppercase tracking-[0.1em] text-[#2E7D32]">
                 Todo para crear eventos extraordinarios
@@ -281,7 +280,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
               </div>
             </div>
 
-            {/* Drawn apples celebration strip */}
+            {/* Brand highlight strip */}
             <div className="overflow-hidden rounded-3xl bg-gradient-to-r from-[#9E1420] to-[#C81E2B] text-white shadow-md">
               <div className="h-1.5 w-full festiva-leaf-ribbon" aria-hidden="true" />
               <div className="p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -293,7 +292,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
                     Planes, invitados, contratos y pagos en un solo lugar
                   </p>
                 </div>
-                <AppleMiniPair className="h-14 w-20 shrink-0" />
+                <FestivaMarkSVG className="h-12 w-12 shrink-0" />
               </div>
             </div>
           </div>
@@ -304,7 +303,7 @@ export const LandingView: React.FC<LandingViewProps> = ({
               <div className="h-1.5 w-full festiva-leaf-ribbon" aria-hidden="true" />
               <div className="relative h-56 sm:h-64 bg-[#7E0F18]">
                 <img
-                  src="/src/assets/images/festiva_hero_garden_1795774237814.jpg"
+                  src={heroGardenImg}
                   alt="Celebración organizada con FESTIVA"
                   referrerPolicy="no-referrer"
                   className="h-full w-full object-cover opacity-90"

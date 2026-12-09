@@ -1,6 +1,6 @@
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
-import { AppleDrawing } from './AppleIllustrations';
+import { FestivaMarkSVG } from './FestivaLogo';
 
 interface State {
   hasError: boolean;
@@ -41,7 +41,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
                   </div>
                   <h2 className="font-display text-lg font-bold text-[#1F1112]">Ups, algo salió mal</h2>
                 </div>
-                <AppleDrawing className="h-10 w-10 shrink-0" />
+                <FestivaMarkSVG className="h-9 w-9 shrink-0" />
               </div>
               <p className="mt-3 text-sm leading-relaxed text-[#6E5A58] break-words">{friendlyMsg}</p>
               <button

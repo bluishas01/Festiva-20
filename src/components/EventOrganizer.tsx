@@ -3,6 +3,7 @@ import {
   collection,
   doc,
   getDoc,
+  limit,
   onSnapshot,
   query,
   setDoc,
@@ -11,7 +12,6 @@ import {
   where,
   serverTimestamp,
 } from 'firebase/firestore';
-import { QRCodeSVG } from 'qrcode.react';
 import {
   Plus,
   CalendarDays,
@@ -20,28 +20,16 @@ import {
   QrCode,
   Wallet,
   Briefcase,
-  Trash2,
-  Edit3,
-  Download,
-  Share2,
-  Copy,
   Printer,
-  Check,
-  Clock,
-  MapPin,
   CreditCard,
   AlertCircle,
   FileCheck2,
-  Camera,
-  Upload,
 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType, getAuthHeaders } from '../lib/firebase';
+import { db, getAuthHeaders } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
-import { CONTRACT_STATUS_LABELS } from '../lib/contractEngine';
 import { uploadUserPhoto } from '../lib/marketplaceService';
 import {
   EVENT_CATEGORIES,
-  OPERATING_ZONE,
   formatDateEs,
   formatMXN,
   type ContractRecord,
@@ -60,8 +48,8 @@ import {
   type TransactionMethod,
   type TransactionType,
 } from '../types/festiva';
-import { EmptyState, ErrorBanner, LoadingSkeleton } from './UIStates';
-import { AppleMiniPair } from './AppleIllustrations';
+import { EmptyState, ErrorBanner, LoadingSkeleton } from './ui/UIStates';
+import { FestivaMarkSVG } from './ui/FestivaLogo';
 import {
   FestivaButton,
   FestivaCard,
@@ -70,8 +58,13 @@ import {
   FestivaStatusBadge,
   festivaInputClass,
   festivaSelectClass,
-  festivaTextareaClass,
-} from './FestivaUI';
+} from './ui/FestivaUI';
+import { EventOverviewPanel } from './events/EventOverviewPanel';
+import { EventTasksPanel } from './events/EventTasksPanel';
+import { EventGuestsPanel } from './events/EventGuestsPanel';
+import { EventInvitationPanel } from './events/EventInvitationPanel';
+import { EventProvidersPanel } from './events/EventProvidersPanel';
+import { EventFormModal } from './events/EventFormModal';
 
 export type WorkspaceSubTab = 'overview' | 'tasks' | 'guests' | 'invitation' | 'finances' | 'providers';
 
@@ -87,7 +80,6 @@ interface EventOrganizerProps {
   sectionMode?: 'events' | 'invitations' | 'budget';
   isLoading?: boolean;
   errorMessage?: string | null;
-  isDemoSession?: boolean;
   onRequireAuth?: () => void;
   onRetry?: () => void;
   onNavigateMarketplace: (categorySlug?: string) => void;
@@ -114,7 +106,6 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
   sectionMode = 'events',
   isLoading = false,
   errorMessage = null,
-  isDemoSession = false,
   onRequireAuth,
   onRetry,
   onNavigateMarketplace,
@@ -125,6 +116,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
   const [showEventModal, setShowEventModal] = useState(false);
   const [editingEvent, setEditingEvent] = useState<FestivaEvent | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Event Form state
   const [evName, setEvName] = useState('');
@@ -184,10 +176,13 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
   const [txAmount, setTxAmount] = useState(0);
   const [txType, setTxType] = useState<TransactionType>('deposit');
   const [txMethod, setTxMethod] = useState<TransactionMethod>('bank_transfer');
+  const [txContractId, setTxContractId] = useState('');
   const [txProvider, setTxProvider] = useState('');
   const [txRef, setTxRef] = useState('');
   const [paymentNotice, setPaymentNotice] = useState<string | null>(null);
+  const [paymentNoticeTone, setPaymentNoticeTone] = useState<'info' | 'success' | 'error'>('info');
   const [cardGatewayReady, setCardGatewayReady] = useState(false);
+  const [startingCheckout, setStartingCheckout] = useState(false);
 
   // Invitation form state
   const [inviteTheme, setInviteTheme] = useState<InviteTheme>('editorial');
@@ -225,7 +220,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
     }
   }, [selectedEvent?.id]);
 
-  // Check server payment gateway readiness
+  // Check server payment gateway readiness & verify any Mercado Pago redirect via backend
   useEffect(() => {
     if (!user) return;
     getAuthHeaders()
@@ -235,6 +230,57 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
         if (data) setCardGatewayReady(Boolean(data.cardGatewayReady));
       })
       .catch(() => {});
+
+    const params = new URLSearchParams(window.location.search);
+    const mpReturn = params.get('mp_return');
+    const returnedPaymentId = params.get('paymentId');
+    if (returnedPaymentId) {
+      setSubTab('finances');
+      setPaymentNoticeTone('info');
+      setPaymentNotice('Verificando confirmación oficial con Mercado Pago en el servidor...');
+      getAuthHeaders()
+        .then((headers) => fetch(`/api/payments/mercado-pago/status/${encodeURIComponent(returnedPaymentId)}`, { headers }))
+        .then(async (res) => {
+          const payload = (await res.json().catch(() => ({}))) as {
+            paymentStatus?: string;
+            appliedToContract?: boolean;
+            contractFolio?: string;
+            verifiedAmount?: number | null;
+            contractPendingBalance?: number;
+            error?: string;
+          };
+          if (!res.ok) {
+            setPaymentNoticeTone('error');
+            setPaymentNotice(payload.error || 'No se pudo consultar el estado del pago en el servidor.');
+            return;
+          }
+          if (payload.paymentStatus === 'approved' && payload.appliedToContract) {
+            setPaymentNoticeTone('success');
+            setPaymentNotice(
+              `Pago verificado oficialmente para el contrato ${payload.contractFolio || ''} por ${formatMXN(payload.verifiedAmount || 0)}. Saldo pendiente: ${formatMXN(payload.contractPendingBalance || 0)}.`
+            );
+          } else if (payload.paymentStatus === 'under_review') {
+            setPaymentNoticeTone('error');
+            setPaymentNotice('El pago quedó en revisión de conciliación. No se acreditó automáticamente al contrato.');
+          } else if (payload.paymentStatus === 'rejected' || payload.paymentStatus === 'cancelled') {
+            setPaymentNoticeTone('error');
+            setPaymentNotice('El cobro no fue aprobado por Mercado Pago. No se registró cargo en tu contrato.');
+          } else {
+            setPaymentNoticeTone('info');
+            setPaymentNotice(
+              'Tu pago sigue en proceso de validación por Mercado Pago. Se reflejará automáticamente en tu contrato al recibirse el webhook oficial.'
+            );
+          }
+        })
+        .catch(() => {
+          setPaymentNoticeTone('info');
+          setPaymentNotice('Regresaste de Mercado Pago. El saldo del contrato se actualizará al confirmarse el webhook oficial.');
+        });
+    } else if (mpReturn) {
+      setSubTab('finances');
+      setPaymentNoticeTone('info');
+      setPaymentNotice('La redirección por sí sola no confirma el pago; espera la verificación automática del servidor.');
+    }
   }, [user]);
 
   // Subscribe to subcollections for the selected event
@@ -252,47 +298,47 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
     const evId = selectedEvent.id;
 
     const unsubTasks = onSnapshot(
-      query(collection(db, 'events', evId, 'tasks'), where('ownerId', '==', user.uid)),
+      query(collection(db, 'events', evId, 'tasks'), where('ownerId', '==', user.uid), limit(150)),
       (snap) => {
         setTasks(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EventTask, 'id'>) })));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `events/${evId}/tasks`)
+      () => setActionError('No pudimos cargar la lista de tareas.')
     );
 
     const unsubExpenses = onSnapshot(
-      query(collection(db, 'events', evId, 'expenses'), where('ownerId', '==', user.uid)),
+      query(collection(db, 'events', evId, 'expenses'), where('ownerId', '==', user.uid), limit(150)),
       (snap) => {
         setExpenses(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EventExpense, 'id'>) })));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `events/${evId}/expenses`)
+      () => setActionError('No pudimos cargar el desglose de gastos.')
     );
 
     const unsubGuests = onSnapshot(
-      query(collection(db, 'events', evId, 'guests'), where('ownerId', '==', user.uid)),
+      query(collection(db, 'events', evId, 'guests'), where('ownerId', '==', user.uid), limit(150)),
       (snap) => {
         setGuests(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EventGuest, 'id'>) })));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `events/${evId}/guests`)
+      () => setActionError('No pudimos cargar la lista de invitados.')
     );
 
     const unsubTables = onSnapshot(
-      query(collection(db, 'events', evId, 'tables'), where('ownerId', '==', user.uid)),
+      query(collection(db, 'events', evId, 'tables'), where('ownerId', '==', user.uid), limit(150)),
       (snap) => {
         setTables(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<EventTable, 'id'>) })));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, `events/${evId}/tables`)
+      () => setActionError('No pudimos cargar las mesas del evento.')
     );
 
     const unsubTx = onSnapshot(
-      query(collection(db, 'transactions'), where('ownerId', '==', user.uid), where('eventId', '==', evId)),
+      query(collection(db, 'transactions'), where('ownerId', '==', user.uid), where('eventId', '==', evId), limit(150)),
       (snap) => {
         setTransactions(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<FestivaTransaction, 'id'>) })));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'transactions')
+      () => setActionError('No pudimos cargar el historial de pagos.')
     );
 
     const unsubRsvps = onSnapshot(
-      query(collection(db, 'invitations', evId, 'rsvps'), where('ownerId', '==', user.uid)),
+      query(collection(db, 'invitations', evId, 'rsvps'), where('ownerId', '==', user.uid), limit(150)),
       (snap) => {
         setRsvps(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<InvitationRsvp, 'id'>) })));
       },
@@ -316,6 +362,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
     if (!user) return;
     setUploadingCover(true);
     setFormError(null);
+    setActionError(null);
     try {
       const res = await uploadUserPhoto({
         file,
@@ -330,7 +377,9 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
         });
       }
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'No se pudo subir la fotografía.');
+      const msg = err instanceof Error ? err.message : 'No se pudo subir la fotografía.';
+      setFormError(msg);
+      setActionError(msg);
     } finally {
       setUploadingCover(false);
     }
@@ -395,7 +444,6 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
 
     setSavingEvent(true);
     const eventId = editingEvent ? editingEvent.id : `ev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const path = `events/${eventId}`;
 
     try {
       if (editingEvent) {
@@ -436,20 +484,20 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
         onSelectEventId(eventId);
       }
       setShowEventModal(false);
-    } catch (err) {
+    } catch {
       setFormError('No pudimos guardar tu evento. Revisa tu conexión e intenta de nuevo.');
-      handleFirestoreError(err, editingEvent ? OperationType.UPDATE : OperationType.CREATE, path);
     } finally {
       setSavingEvent(false);
     }
   }
 
   async function handleDeleteEvent(evId: string) {
+    setActionError(null);
     try {
       await deleteDoc(doc(db, 'events', evId));
       onSelectEventId(null);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `events/${evId}`);
+    } catch {
+      setActionError('No pudimos eliminar el evento. Intenta de nuevo.');
     }
   }
 
@@ -457,6 +505,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
   async function handleAddTask(e: React.FormEvent) {
     e.preventDefault();
     if (!user || !selectedEvent || !taskTitle.trim()) return;
+    setActionError(null);
     const taskId = `task_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     try {
       await setDoc(doc(db, 'events', selectedEvent.id, 'tasks', taskId), {
@@ -474,29 +523,31 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
       });
       setTaskTitle('');
       setTaskTimeSlot('');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `events/${selectedEvent.id}/tasks/${taskId}`);
+    } catch {
+      setActionError('No pudimos guardar la tarea. Intenta de nuevo.');
     }
   }
 
   async function handleToggleTask(task: EventTask) {
     if (!selectedEvent) return;
+    setActionError(null);
     try {
       await updateDoc(doc(db, 'events', selectedEvent.id, 'tasks', task.id), {
         completed: !task.completed,
         updatedAt: serverTimestamp(),
       });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `events/${selectedEvent.id}/tasks/${task.id}`);
+    } catch {
+      setActionError('No pudimos actualizar la tarea.');
     }
   }
 
   async function handleDeleteTask(taskId: string) {
     if (!selectedEvent) return;
+    setActionError(null);
     try {
       await deleteDoc(doc(db, 'events', selectedEvent.id, 'tasks', taskId));
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `events/${selectedEvent.id}/tasks/${taskId}`);
+    } catch {
+      setActionError('No pudimos eliminar la tarea.');
     }
   }
 
@@ -504,6 +555,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
   async function handleAddGuest(e: React.FormEvent) {
     e.preventDefault();
     if (!user || !selectedEvent || !guestName.trim()) return;
+    setActionError(null);
     const guestId = `guest_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     try {
       await setDoc(doc(db, 'events', selectedEvent.id, 'guests', guestId), {
@@ -523,35 +575,38 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
       });
       setGuestName('');
       setGuestPhone('');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `events/${selectedEvent.id}/guests/${guestId}`);
+    } catch {
+      setActionError('No pudimos agregar al invitado.');
     }
   }
 
   async function handleUpdateGuest(guestId: string, patch: Partial<EventGuest>) {
     if (!selectedEvent) return;
+    setActionError(null);
     try {
       await updateDoc(doc(db, 'events', selectedEvent.id, 'guests', guestId), {
         ...patch,
         updatedAt: serverTimestamp(),
       });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `events/${selectedEvent.id}/guests/${guestId}`);
+    } catch {
+      setActionError('No pudimos actualizar los datos del invitado.');
     }
   }
 
   async function handleDeleteGuest(guestId: string) {
     if (!selectedEvent) return;
+    setActionError(null);
     try {
       await deleteDoc(doc(db, 'events', selectedEvent.id, 'guests', guestId));
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `events/${selectedEvent.id}/guests/${guestId}`);
+    } catch {
+      setActionError('No pudimos eliminar al invitado.');
     }
   }
 
   async function handleAddTable(e: React.FormEvent) {
     e.preventDefault();
     if (!user || !selectedEvent || !tableName.trim()) return;
+    setActionError(null);
     const tableId = `tbl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     try {
       await setDoc(doc(db, 'events', selectedEvent.id, 'tables', tableId), {
@@ -564,22 +619,27 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
         updatedAt: serverTimestamp(),
       });
       setTableName('');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `events/${selectedEvent.id}/tables/${tableId}`);
+    } catch {
+      setActionError('No pudimos registrar la mesa.');
     }
   }
 
   function handleExportGuestsCSV() {
     if (!selectedEvent) return;
+    const csvCell = (raw: string): string => {
+      const str = String(raw || '');
+      const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+      return `"${neutralized.replace(/"/g, '""')}"`;
+    };
     const headers = ['Nombre', 'Teléfono', 'Grupo', 'Estado RSVP', 'Acompañantes', 'Total Lugares', 'Mesa', 'Asistencia'];
     const rows = guests.map((g) => [
-      `"${g.fullName.replace(/"/g, '""')}"`,
-      `"${(g.phone || '').replace(/"/g, '""')}"`,
-      `"${(g.groupName || '').replace(/"/g, '""')}"`,
-      g.rsvpStatus,
+      csvCell(g.fullName),
+      csvCell(g.phone || ''),
+      csvCell(g.groupName || ''),
+      csvCell(g.rsvpStatus),
       String(g.companions),
       String(1 + g.companions),
-      `"${(g.tableName || 'Sin asignar').replace(/"/g, '""')}"`,
+      csvCell(g.tableName || 'Sin asignar'),
       g.checkedIn ? 'Sí' : 'No',
     ]);
     const csv = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
@@ -597,6 +657,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
     e.preventDefault();
     if (!user || !selectedEvent) return;
     setInviteSavedMsg(null);
+    setActionError(null);
     const inviteId = selectedEvent.id;
     const sanitizedMessage = inviteMessage.trim().slice(0, 600);
     const sanitizedRsvp = Boolean(rsvpEnabled);
@@ -608,34 +669,27 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
         rsvpEnabled: sanitizedRsvp,
         updatedAt: serverTimestamp(),
       });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `events/${selectedEvent.id}`);
-    }
 
-    const inviteRef = doc(db, 'invitations', inviteId);
-    const invitationFields = {
-      eventName: selectedEvent.name.trim().slice(0, 140),
-      category: (selectedEvent.category || '').trim().slice(0, 60),
-      date: selectedEvent.date.trim().slice(0, 30),
-      time: (selectedEvent.time || '').trim().slice(0, 20),
-      location: selectedEvent.location.trim().slice(0, 180),
-      hostName: (profile?.displayName || user.displayName || 'Anfitrión').trim().slice(0, 100),
-      inviteTheme,
-      inviteMessage: sanitizedMessage,
-      rsvpEnabled: sanitizedRsvp,
-    };
+      const inviteRef = doc(db, 'invitations', inviteId);
+      const invitationFields = {
+        eventName: selectedEvent.name.trim().slice(0, 140),
+        category: (selectedEvent.category || '').trim().slice(0, 60),
+        date: selectedEvent.date.trim().slice(0, 30),
+        time: (selectedEvent.time || '').trim().slice(0, 20),
+        location: selectedEvent.location.trim().slice(0, 180),
+        hostName: (profile?.displayName || user.displayName || 'Anfitrión').trim().slice(0, 100),
+        inviteTheme,
+        inviteMessage: sanitizedMessage,
+        rsvpEnabled: sanitizedRsvp,
+      };
 
-    let opType = OperationType.WRITE;
-    try {
       const existingInvite = await getDoc(inviteRef);
       if (existingInvite.exists()) {
-        opType = OperationType.UPDATE;
         await updateDoc(inviteRef, {
           ...invitationFields,
           updatedAt: serverTimestamp(),
         });
       } else {
-        opType = OperationType.CREATE;
         await setDoc(inviteRef, {
           eventId: selectedEvent.id,
           ownerId: user.uid,
@@ -645,13 +699,14 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
         });
       }
       setInviteSavedMsg('¡Listo! Tu invitación ya está lista para mandarla por WhatsApp y QR.');
-    } catch (err) {
-      handleFirestoreError(err, opType, `invitations/${inviteId}`);
+    } catch {
+      setActionError('No pudimos publicar o actualizar la invitación.');
     }
   }
 
   async function handleImportRsvpAsGuest(rsvp: InvitationRsvp) {
     if (!user || !selectedEvent) return;
+    setActionError(null);
     const guestId = `guest_rsvp_${rsvp.id}`;
     const guestRef = doc(db, 'events', selectedEvent.id, 'guests', guestId);
     const existingGuest = guests.some((g) => g.id === guestId);
@@ -681,12 +736,8 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
           updatedAt: serverTimestamp(),
         });
       }
-    } catch (err) {
-      handleFirestoreError(
-        err,
-        existingGuest ? OperationType.UPDATE : OperationType.CREATE,
-        `events/${selectedEvent.id}/guests/${guestId}`
-      );
+    } catch {
+      setActionError('No pudimos importar la confirmación a tu lista de invitados.');
     }
   }
 
@@ -694,6 +745,7 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
   async function handleAddExpense(e: React.FormEvent) {
     e.preventDefault();
     if (!user || !selectedEvent || !expConcept.trim()) return;
+    setActionError(null);
     const expId = `exp_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const total = Math.max(0, Number(expTotal) || 0);
     const paid = Math.max(0, Math.min(total, Number(expPaid) || 0));
@@ -717,44 +769,69 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
       setExpProvider('');
       setExpTotal(0);
       setExpPaid(0);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `events/${selectedEvent.id}/expenses/${expId}`);
+    } catch {
+      setActionError('No pudimos guardar el gasto.');
     }
   }
 
   async function handleRegisterPayment(e: React.FormEvent) {
     e.preventDefault();
-    if (!user || !selectedEvent || txAmount <= 0) return;
+    if (!user || !selectedEvent) return;
     setPaymentNotice(null);
+    setActionError(null);
 
     if (txMethod === 'card_gateway_pending') {
       if (!cardGatewayReady) {
-        setPaymentNotice('El pago con tarjeta en línea requiere configurar y activar las llaves de Mercado Pago o Stripe en el servidor. Por ahora, registra tus transferencias SPEI o pagos en efectivo.');
+        setPaymentNoticeTone('error');
+        setPaymentNotice('El pago con tarjeta en línea requiere configurar y activar Mercado Pago en el servidor. Por ahora, registra tus transferencias SPEI o pagos en efectivo.');
         return;
       }
+      if (!selectedPayableContract) {
+        setPaymentNoticeTone('error');
+        setPaymentNotice('Selecciona un contrato formalizado con saldo pendiente antes de iniciar un cobro en Mercado Pago.');
+        return;
+      }
+      setStartingCheckout(true);
       try {
         const headers = await getAuthHeaders();
         const res = await fetch('/api/payments/mercado-pago/preference', {
           method: 'POST',
           headers,
           body: JSON.stringify({
-            amount: txAmount,
-            title: `Pago servicio - ${txProvider || selectedEvent.name}`,
-            quoteId: selectedEvent.id,
+            contractId: selectedPayableContract.id,
+            paymentType: effectiveGatewayType,
           }),
         });
-        const data = (await res.json()) as { initPoint?: string; sandboxInitPoint?: string; error?: string };
-        if (res.ok && (data.initPoint || data.sandboxInitPoint)) {
-          window.location.href = data.initPoint || data.sandboxInitPoint!;
-          return;
-        } else {
-          setPaymentNotice(data.error || 'No se pudo iniciar la sesión de pago con el proveedor.');
+        const data = (await res.json().catch(() => ({}))) as {
+          initPoint?: string;
+          sandboxInitPoint?: string;
+          error?: string;
+        };
+        const checkoutUrl = data.initPoint || data.sandboxInitPoint;
+        if (res.ok && checkoutUrl) {
+          let parsedCheckoutUrl: URL | null = null;
+          try {
+            parsedCheckoutUrl = new URL(checkoutUrl);
+          } catch {
+            parsedCheckoutUrl = null;
+          }
+          if (parsedCheckoutUrl && parsedCheckoutUrl.protocol === 'https:') {
+            window.location.href = parsedCheckoutUrl.toString();
+            return;
+          }
         }
+        setPaymentNoticeTone('error');
+        setPaymentNotice(data.error || 'No se pudo iniciar la sesión de pago con Mercado Pago.');
       } catch {
+        setPaymentNoticeTone('error');
         setPaymentNotice('Error al conectar con la pasarela de pagos.');
+      } finally {
+        setStartingCheckout(false);
       }
       return;
     }
+
+    if (txAmount <= 0) return;
 
     const txId = `tx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     try {
@@ -776,31 +853,35 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
       setTxAmount(0);
       setTxProvider('');
       setTxRef('');
-      setPaymentNotice('¡Listo! Guardamos tu pago en los gastos del evento.');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `transactions/${txId}`);
+      setPaymentNoticeTone('success');
+      setPaymentNotice('¡Listo! Guardamos tu movimiento manual en el historial del evento.');
+    } catch {
+      setPaymentNoticeTone('error');
+      setPaymentNotice('No pudimos guardar el movimiento en tu historial.');
     }
   }
 
   async function handleMarkExpensePaid(exp: EventExpense) {
     if (!selectedEvent) return;
+    setActionError(null);
     try {
       await updateDoc(doc(db, 'events', selectedEvent.id, 'expenses', exp.id), {
         paidAmount: exp.totalAmount,
         status: 'paid',
         updatedAt: serverTimestamp(),
       });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `events/${selectedEvent.id}/expenses/${exp.id}`);
+    } catch {
+      setActionError('No pudimos actualizar el pago del gasto.');
     }
   }
 
   async function handleDeleteExpense(expId: string) {
     if (!selectedEvent) return;
+    setActionError(null);
     try {
       await deleteDoc(doc(db, 'events', selectedEvent.id, 'expenses', expId));
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `events/${selectedEvent.id}/expenses/${expId}`);
+    } catch {
+      setActionError('No pudimos eliminar el gasto.');
     }
   }
 
@@ -816,6 +897,36 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
   const pendingGuestsCount = guests.filter((g) => g.rsvpStatus === 'pending').length;
 
   const eventQuotes = quotes.filter((q) => selectedEvent && q.eventId === selectedEvent.id);
+
+  const payableContracts = useMemo(() => {
+    if (!selectedEvent || !user) return [];
+    return contracts.filter((c) => {
+      if (c.eventId !== selectedEvent.id || c.clientId !== user.uid) return false;
+      if (c.status !== 'formalized') return false;
+      const total = Number(c.totalAmount) || 0;
+      const paid = Math.max(0, Number(c.paidAmount) || 0);
+      return total - paid > 0;
+    });
+  }, [contracts, selectedEvent?.id, user?.uid]);
+
+  const selectedPayableContract = useMemo(
+    () => payableContracts.find((c) => c.id === txContractId) || payableContracts[0] || null,
+    [payableContracts, txContractId]
+  );
+
+  const depositPendingForSelected = selectedPayableContract
+    ? Math.max(0, (Number(selectedPayableContract.depositAmount) || 0) - Math.max(0, Number(selectedPayableContract.paidAmount) || 0))
+    : 0;
+  const totalPendingForSelected = selectedPayableContract
+    ? Math.max(0, (Number(selectedPayableContract.totalAmount) || 0) - Math.max(0, Number(selectedPayableContract.paidAmount) || 0))
+    : 0;
+
+  const effectiveGatewayType: 'deposit' | 'final' =
+    txType === 'deposit' && depositPendingForSelected > 0 ? 'deposit' : 'final';
+  const gatewayPreviewAmount =
+    effectiveGatewayType === 'deposit'
+      ? Math.min(totalPendingForSelected, depositPendingForSelected)
+      : totalPendingForSelected;
 
   // Calendar builder for calYearMonth
   const calendarDays = useMemo(() => {
@@ -853,14 +964,12 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
         ? 'Tu presupuesto'
         : 'Mis fiestas';
 
-  const featuredCardEvent = selectedEvent || events[0] || {
-    name: 'Mi Fiesta en Acámbaro',
-    date: '2026-10-24',
-    location: 'Zona Centro',
-    city: 'Acámbaro',
-    status: 'planning',
+  const handleCopyInviteUrl = () => {
+    if (!inviteUrl) return;
+    navigator.clipboard?.writeText(inviteUrl);
+    setInviteCopied(true);
+    setTimeout(() => setInviteCopied(false), 2000);
   };
-  const isFeaturedDemo = !selectedEvent;
 
   const coreServiceRows: Array<{ label: string; slug: string; keywords: string[] }> = [
     { label: 'Salón', slug: 'salones-jardines', keywords: ['salón', 'salon', 'jardín', 'jardin', 'quinta', 'hacienda'] },
@@ -901,10 +1010,18 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
         />
       )}
 
+      {actionError && (
+        <ErrorBanner
+          title="Atención"
+          message={actionError}
+          onDismiss={() => setActionError(null)}
+        />
+      )}
+
       {/* Header & Event Selector */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <AppleMiniPair className="h-9 w-12 shrink-0" />
+          <FestivaMarkSVG className="h-9 w-9 shrink-0" />
           <div>
             {sectionKicker && sectionMode !== 'events' && (
               <p className="text-xs font-bold uppercase tracking-[0.08em] text-[#2E7D32] mb-0.5">
@@ -1059,642 +1176,105 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
             })}
           </div>
 
+          <input
+            ref={coverFileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file && selectedEvent) {
+                handleUploadCoverFile(file, selectedEvent.id);
+              }
+              e.target.value = '';
+            }}
+          />
+
           {/* 1. OVERVIEW & CALENDAR */}
           {subTab === 'overview' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <div className="lg:col-span-5 space-y-4">
-                <FestivaCard padding="none" className="overflow-hidden">
-                  <div className="relative h-44 bg-[#FDF1F2] group overflow-hidden flex items-center justify-center">
-                    {selectedEvent.coverImage ? (
-                      <img
-                        src={selectedEvent.coverImage}
-                        alt={selectedEvent.name}
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <div className="text-center p-4 space-y-1">
-                        <Camera className="mx-auto h-8 w-8 text-[#C81E2B]/60" />
-                        <p className="text-xs font-bold text-[#1F1112]">Sin fotografía de portada</p>
-                        <p className="text-[11px] text-[#6E5A58]">Sube tu propia foto del evento</p>
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => coverFileInputRef.current?.click()}
-                      disabled={uploadingCover}
-                      className="absolute bottom-2.5 right-2.5 inline-flex items-center gap-1.5 rounded-xl border border-white/40 bg-black/65 px-3 py-1.5 text-xs font-semibold text-white shadow-md backdrop-blur-xs hover:bg-black/80 transition-colors"
-                    >
-                      <Camera className="h-3.5 w-3.5" />
-                      {uploadingCover ? 'Subiendo...' : selectedEvent.coverImage ? 'Cambiar foto' : 'Subir foto'}
-                    </button>
-                  </div>
-
-                  <div className="p-5 space-y-3">
-                    <p className="text-xs text-[#6E5A58]">
-                      {selectedEvent.category} · {EVENT_STATUS_LABELS[selectedEvent.status]}
-                    </p>
-                    <h2 className="font-display text-xl font-extrabold text-[#1F1112]">{selectedEvent.name}</h2>
-                    {selectedEvent.description && (
-                      <p className="text-xs leading-relaxed text-[#6E5A58]">{selectedEvent.description}</p>
-                    )}
-                    <div className="space-y-1.5 pt-2 border-t border-[#E5D7D3] text-xs text-[#6E5A58]">
-                      <p className="flex items-center gap-2">
-                        <CalendarDays className="h-3.5 w-3.5 text-[#C81E2B]" />
-                        <span>{formatDateEs(selectedEvent.date)} {selectedEvent.time ? `· ${selectedEvent.time} hrs` : ''}</span>
-                      </p>
-                      <p className="flex items-center gap-2">
-                        <MapPin className="h-3.5 w-3.5 text-[#C81E2B]" />
-                        <span>{selectedEvent.location}{selectedEvent.city ? `, ${selectedEvent.city}` : ''}</span>
-                      </p>
-                      <p className="flex items-center gap-2 tabular-nums">
-                        <Users className="h-3.5 w-3.5 text-[#C81E2B]" />
-                        <span>{selectedEvent.estimatedGuests} estimados · {confirmedSeats} lugares confirmados</span>
-                      </p>
-                      <p className="flex items-center gap-2 font-mono tabular-nums text-[#1F1112]">
-                        <Wallet className="h-3.5 w-3.5 text-[#C81E2B]" />
-                        <span>Presupuesto: {formatMXN(selectedEvent.budget)}</span>
-                      </p>
-                    </div>
-
-                    <div className="pt-3 flex items-center gap-2">
-                      <FestivaButton
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => openEditEventModal(selectedEvent)}
-                        className="flex-1"
-                      >
-                        <Edit3 className="h-3.5 w-3.5" />
-                        Editar evento
-                      </FestivaButton>
-                      <FestivaButton
-                        variant="danger"
-                        size="sm"
-                        onClick={() => handleDeleteEvent(selectedEvent.id)}
-                        aria-label="Eliminar evento"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </FestivaButton>
-                    </div>
-                  </div>
-                </FestivaCard>
-              </div>
-
-              {/* Interactive Calendar & Reminders */}
-              <div className="lg:col-span-7 space-y-4">
-                <FestivaCard>
-                  <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#E5D7D3]">
-                    <div>
-                      <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Calendario del evento</h3>
-                      <p className="text-xs text-[#6E5A58]">Fecha principal, tareas programadas y vencimientos de pagos</p>
-                    </div>
-                    <input
-                      type="month"
-                      value={calYearMonth}
-                      onChange={(e) => setCalYearMonth(e.target.value)}
-                      className="min-h-[38px] rounded-lg border border-[#E5D7D3] px-2.5 text-xs font-mono text-[#1F1112] focus:border-[#C81E2B] focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="mt-4 grid grid-cols-7 gap-1 text-center text-[11px] font-medium text-[#6E5A58]">
-                    {['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'].map((d) => (
-                      <div key={d} className="py-1">{d}</div>
-                    ))}
-                  </div>
-                  <div className="mt-1 grid grid-cols-7 gap-1">
-                    {calendarDays.map((cell, idx) => {
-                      if (!cell.day) return <div key={`empty-${idx}`} className="h-12" />;
-                      const isEventDay = cell.iso === selectedEvent.date;
-                      const dayTasks = tasks.filter((t) => t.dueDate === cell.iso && !t.completed);
-                      const dayPayments = expenses.filter((ex) => ex.dueDate === cell.iso && ex.status !== 'paid');
-                      return (
-                        <div
-                          key={cell.iso}
-                          className={`h-14 rounded-lg border p-1.5 text-left transition-colors ${
-                            isEventDay
-                              ? 'border-[#C81E2B] bg-[#FDF1F2] text-[#C81E2B]'
-                              : 'border-[#E5D7D3]/80 bg-[#FAF7F5]'
-                          }`}
-                        >
-                          <span className="font-mono text-xs font-semibold tabular-nums">{cell.day}</span>
-                          {isEventDay && <p className="text-[10px] font-semibold truncate">Día evento</p>}
-                          {!isEventDay && dayTasks.length > 0 && (
-                            <p className="text-[10px] text-[#1F1112] truncate">{dayTasks.length} tarea</p>
-                          )}
-                          {!isEventDay && dayPayments.length > 0 && (
-                            <p className="text-[10px] text-amber-800 truncate">Pago</p>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </FestivaCard>
-
-                {/* Recordatorios próximos */}
-                <FestivaCard>
-                  <h3 className="text-sm font-bold text-[#1F1112]">Recordatorios próximos</h3>
-                  <div className="mt-3 space-y-2 text-xs">
-                    {tasks.filter((t) => !t.completed).slice(0, 4).map((t) => (
-                      <div key={t.id} className="flex items-center justify-between border-b border-[#E5D7D3] pb-2">
-                        <span className="text-[#1F1112]">{t.title}</span>
-                        <span className="font-mono text-[#6E5A58]">{t.dueDate ? formatDateEs(t.dueDate) : 'Sin fecha'}</span>
-                      </div>
-                    ))}
-                    {tasks.filter((t) => !t.completed).length === 0 && (
-                      <p className="text-[#6E5A58]">No hay tareas pendientes registradas para este evento.</p>
-                    )}
-                  </div>
-                </FestivaCard>
-              </div>
-            </div>
+            <EventOverviewPanel
+              selectedEvent={selectedEvent}
+              statusLabels={EVENT_STATUS_LABELS}
+              confirmedSeats={confirmedSeats}
+              uploadingCover={uploadingCover}
+              onTriggerCoverUpload={() => coverFileInputRef.current?.click()}
+              onEditEvent={openEditEventModal}
+              onDeleteEvent={handleDeleteEvent}
+              calYearMonth={calYearMonth}
+              onChangeCalYearMonth={setCalYearMonth}
+              calendarDays={calendarDays}
+              tasks={tasks}
+              expenses={expenses}
+            />
           )}
 
-          {/* 2. TASKS & TIMELINE */}
+          {/* 2. TASKS & SCHEDULE */}
           {subTab === 'tasks' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <form onSubmit={handleAddTask} className="lg:col-span-4 festiva-card rounded-3xl p-5 space-y-3 h-fit">
-                <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Agregar pendiente o actividad</h3>
-                <div>
-                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Descripción</label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={160}
-                    value={taskTitle}
-                    onChange={(e) => setTaskTitle(e.target.value)}
-                    placeholder="Ej. Confirmar prueba de menú / Llegada del DJ"
-                    className={festivaInputClass}
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2.5">
-                  <div>
-                    <label className="block text-xs font-semibold text-[#1F1112] mb-1">Tipo</label>
-                    <select
-                      value={taskPhase}
-                      onChange={(e) => setTaskPhase(e.target.value as TaskPhase)}
-                      className={festivaSelectClass}
-                    >
-                      <option value="checklist">Lista de pendientes</option>
-                      <option value="timeline">Cronograma del día</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-[#1F1112] mb-1">Prioridad</label>
-                    <select
-                      value={taskPriority}
-                      onChange={(e) => setTaskPriority(e.target.value as TaskPriority)}
-                      className={festivaSelectClass}
-                    >
-                      <option value="alta">Alta</option>
-                      <option value="media">Media</option>
-                      <option value="baja">Baja</option>
-                    </select>
-                  </div>
-                </div>
-                {taskPhase === 'checklist' ? (
-                  <div>
-                    <label className="block text-xs font-semibold text-[#1F1112] mb-1">Fecha límite</label>
-                    <input
-                      type="date"
-                      value={taskDueDate}
-                      onChange={(e) => setTaskDueDate(e.target.value)}
-                      className={festivaInputClass}
-                    />
-                  </div>
-                ) : (
-                  <div>
-                    <label className="block text-xs font-semibold text-[#1F1112] mb-1">Horario (ej. 19:30)</label>
-                    <input
-                      type="time"
-                      value={taskTimeSlot}
-                      onChange={(e) => setTaskTimeSlot(e.target.value)}
-                      className={festivaInputClass}
-                    />
-                  </div>
-                )}
-                <FestivaButton type="submit" variant="primary" className="w-full">
-                  Agregar al plan
-                </FestivaButton>
-              </form>
-
-              <div className="lg:col-span-8 space-y-6">
-                <FestivaCard>
-                  <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Lista de pendientes</h3>
-                  {tasks.filter((t) => t.phase === 'checklist').length === 0 ? (
-                    <p className="mt-3 text-xs text-[#6E5A58]">Todavía no tienes pendientes. Agrega tus tareas o pídele ideas a tu asistente FESTIVA.</p>
-                  ) : (
-                    <ul className="mt-3 divide-y divide-[#E5D7D3]">
-                      {tasks
-                        .filter((t) => t.phase === 'checklist')
-                        .map((t) => (
-                          <li key={t.id} className="py-3 flex items-center justify-between gap-3">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleTask(t)}
-                              className="flex items-center gap-3 text-left flex-1 min-w-0"
-                            >
-                              <span
-                                className={`flex h-5 w-5 items-center justify-center rounded border shrink-0 ${
-                                  t.completed ? 'border-[#C81E2B] bg-[#C81E2B] text-white' : 'border-[#6E5A58]'
-                                }`}
-                              >
-                                {t.completed && <Check className="h-3.5 w-3.5" />}
-                              </span>
-                              <div className="min-w-0">
-                                <p className={`text-sm truncate ${t.completed ? 'line-through text-[#6E5A58]' : 'text-[#1F1112]'}`}>
-                                  {t.title}
-                                </p>
-                                <p className="text-xs text-[#6E5A58]">
-                                  Prioridad {t.priority} {t.dueDate ? `· ${formatDateEs(t.dueDate)}` : ''}
-                                </p>
-                              </div>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteTask(t.id)}
-                              className="p-2 text-[#6E5A58] hover:text-red-700"
-                              aria-label="Eliminar tarea"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </li>
-                        ))}
-                    </ul>
-                  )}
-                </FestivaCard>
-
-                <FestivaCard>
-                  <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Cronograma del día del evento</h3>
-                  {tasks.filter((t) => t.phase === 'timeline').length === 0 ? (
-                    <p className="mt-3 text-xs text-[#6E5A58]">Agrega horarios clave (recepción, banquete, vals, pastel) para coordinar tu evento.</p>
-                  ) : (
-                    <ul className="mt-3 divide-y divide-[#E5D7D3]">
-                      {tasks
-                        .filter((t) => t.phase === 'timeline')
-                        .sort((a, b) => (a.timeSlot || '').localeCompare(b.timeSlot || ''))
-                        .map((t) => (
-                          <li key={t.id} className="py-3 flex items-center justify-between gap-3">
-                            <div className="flex items-center gap-3 min-w-0">
-                              <span className="font-mono text-xs font-bold text-[#C81E2B] tabular-nums shrink-0 flex items-center gap-1">
-                                <Clock className="h-3.5 w-3.5" />
-                                {t.timeSlot || '--:--'}
-                              </span>
-                              <span className="text-sm text-[#1F1112] truncate">{t.title}</span>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteTask(t.id)}
-                              className="p-2 text-[#6E5A58] hover:text-red-700"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </li>
-                        ))}
-                    </ul>
-                  )}
-                </FestivaCard>
-              </div>
-            </div>
+            <EventTasksPanel
+              tasks={tasks}
+              taskTitle={taskTitle}
+              taskPhase={taskPhase}
+              taskPriority={taskPriority}
+              taskDueDate={taskDueDate}
+              taskTimeSlot={taskTimeSlot}
+              onChangeTitle={setTaskTitle}
+              onChangePhase={setTaskPhase}
+              onChangePriority={setTaskPriority}
+              onChangeDueDate={setTaskDueDate}
+              onChangeTimeSlot={setTaskTimeSlot}
+              onAddTask={handleAddTask}
+              onToggleTask={handleToggleTask}
+              onDeleteTask={handleDeleteTask}
+            />
           )}
 
           {/* 3. GUESTS & TABLES */}
           {subTab === 'guests' && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-                <FestivaStatCard label="Invitados registrados" value={guests.length} />
-                <FestivaStatCard label="Lugares confirmados" value={confirmedSeats} valueTone="success" />
-                <FestivaStatCard label="Por confirmar" value={pendingGuestsCount} valueTone="warning" />
-                <FestivaStatCard label="Mesas creadas" value={tables.length} />
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                <div className="lg:col-span-4 space-y-5">
-                  <form onSubmit={handleAddGuest} className="festiva-card rounded-3xl p-5 space-y-3">
-                    <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Registrar invitado</h3>
-                    <input
-                      type="text"
-                      required
-                      maxLength={120}
-                      value={guestName}
-                      onChange={(e) => setGuestName(e.target.value)}
-                      placeholder="Nombre completo"
-                      className={festivaInputClass}
-                    />
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <input
-                        type="tel"
-                        maxLength={30}
-                        value={guestPhone}
-                        onChange={(e) => setGuestPhone(e.target.value)}
-                        placeholder="WhatsApp"
-                        className={festivaInputClass}
-                      />
-                      <input
-                        type="text"
-                        maxLength={60}
-                        value={guestGroup}
-                        onChange={(e) => setGuestGroup(e.target.value)}
-                        placeholder="Grupo (ej. Familia)"
-                        className={festivaInputClass}
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-semibold text-[#1F1112] mb-1">Acompañantes adicionales</label>
-                      <input
-                        type="number"
-                        min={0}
-                        max={20}
-                        value={guestCompanions}
-                        onChange={(e) => setGuestCompanions(Number(e.target.value))}
-                        className={`${festivaInputClass} tabular-nums`}
-                      />
-                    </div>
-                    <FestivaButton type="submit" variant="primary" className="w-full">
-                      Agregar invitado
-                    </FestivaButton>
-                  </form>
-
-                  <form onSubmit={handleAddTable} className="festiva-card rounded-3xl p-5 space-y-3">
-                    <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Distribución de mesas</h3>
-                    <input
-                      type="text"
-                      required
-                      maxLength={60}
-                      value={tableName}
-                      onChange={(e) => setTableName(e.target.value)}
-                      placeholder="Ej. Mesa 1 - Novios"
-                      className={festivaInputClass}
-                    />
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <input
-                        type="number"
-                        min={1}
-                        max={50}
-                        value={tableCapacity}
-                        onChange={(e) => setTableCapacity(Number(e.target.value))}
-                        placeholder="Lugares"
-                        className={`${festivaInputClass} tabular-nums`}
-                      />
-                      <input
-                        type="text"
-                        maxLength={60}
-                        value={tableZone}
-                        onChange={(e) => setTableZone(e.target.value)}
-                        placeholder="Zona"
-                        className={festivaInputClass}
-                      />
-                    </div>
-                    <FestivaButton type="submit" variant="secondary" className="w-full">
-                      Crear mesa
-                    </FestivaButton>
-
-                    {tables.length > 0 && (
-                      <div className="pt-2 space-y-2">
-                        {tables.map((tbl) => {
-                          const assignedSeats = guests
-                            .filter((g) => g.tableId === tbl.id)
-                            .reduce((s, g) => s + 1 + g.companions, 0);
-                          return (
-                            <div key={tbl.id} className="rounded-xl border border-[#E5D7D3] bg-[#FAF7F5] p-2.5 text-xs">
-                              <div className="flex items-center justify-between font-semibold text-[#1F1112]">
-                                <span>{tbl.name}</span>
-                                <span className="font-mono tabular-nums">{assignedSeats}/{tbl.capacity}</span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </form>
-                </div>
-
-                <FestivaCard className="lg:col-span-8">
-                  <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#E5D7D3]">
-                    <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Invitados</h3>
-                    <FestivaButton type="button" variant="secondary" size="sm" onClick={handleExportGuestsCSV}>
-                      <Download className="h-3.5 w-3.5" />
-                      Exportar CSV
-                    </FestivaButton>
-                  </div>
-
-                  {guests.length === 0 ? (
-                    <p className="mt-4 text-xs text-[#6E5A58]">Todavía no tienes invitados en la lista.</p>
-                  ) : (
-                    <div className="mt-3 overflow-x-auto">
-                      <table className="w-full text-left text-xs">
-                        <thead>
-                          <tr className="border-b border-[#E5D7D3] text-[#6E5A58]">
-                            <th className="py-2.5 pr-3 font-semibold">Invitado</th>
-                            <th className="py-2.5 pr-3 font-semibold">Lugares</th>
-                            <th className="py-2.5 pr-3 font-semibold">RSVP</th>
-                            <th className="py-2.5 pr-3 font-semibold">Mesa</th>
-                            <th className="py-2.5 pr-3 font-semibold">Asistencia</th>
-                            <th className="py-2.5 text-right font-semibold">Acción</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-[#E5D7D3]">
-                          {guests.map((g) => (
-                            <tr key={g.id} className="hover:bg-[#FAF7F5]">
-                              <td className="py-2.5 pr-3">
-                                <p className="font-semibold text-[#1F1112]">{g.fullName}</p>
-                                <p className="text-[11px] text-[#6E5A58]">{g.groupName} {g.phone ? `· ${g.phone}` : ''}</p>
-                              </td>
-                              <td className="py-2.5 pr-3 font-mono tabular-nums text-[#1F1112]">1 + {g.companions}</td>
-                              <td className="py-2.5 pr-3">
-                                <select
-                                  value={g.rsvpStatus}
-                                  onChange={(e) => handleUpdateGuest(g.id, { rsvpStatus: e.target.value as EventGuest['rsvpStatus'] })}
-                                  className="rounded-lg border border-[#E5D7D3] bg-white px-2 py-1 text-xs text-[#1F1112]"
-                                >
-                                  <option value="pending">Pendiente</option>
-                                  <option value="confirmed">Confirmado</option>
-                                  <option value="declined">No asiste</option>
-                                </select>
-                              </td>
-                              <td className="py-2.5 pr-3">
-                                <select
-                                  value={g.tableId || ''}
-                                  onChange={(e) => {
-                                    const tbl = tables.find((t) => t.id === e.target.value);
-                                    handleUpdateGuest(g.id, {
-                                      tableId: tbl?.id || '',
-                                      tableName: tbl?.name || '',
-                                    });
-                                  }}
-                                  className="rounded-lg border border-[#E5D7D3] bg-white px-2 py-1 text-xs text-[#1F1112]"
-                                >
-                                  <option value="">Sin asignar</option>
-                                  {tables.map((t) => (
-                                    <option key={t.id} value={t.id}>{t.name}</option>
-                                  ))}
-                                </select>
-                              </td>
-                              <td className="py-2.5 pr-3">
-                                <button
-                                  type="button"
-                                  onClick={() => handleUpdateGuest(g.id, { checkedIn: !g.checkedIn })}
-                                  className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold ${
-                                    g.checkedIn ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-[#F2EAE7] text-[#6E5A58]'
-                                  }`}
-                                >
-                                  {g.checkedIn ? 'Presente' : 'Marcar entrada'}
-                                </button>
-                              </td>
-                              <td className="py-2.5 text-right">
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteGuest(g.id)}
-                                  className="p-1.5 text-[#6E5A58] hover:text-red-700"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </FestivaCard>
-              </div>
-            </div>
+            <EventGuestsPanel
+              guests={guests}
+              tables={tables}
+              confirmedSeats={confirmedSeats}
+              pendingGuestsCount={pendingGuestsCount}
+              guestName={guestName}
+              guestPhone={guestPhone}
+              guestGroup={guestGroup}
+              guestCompanions={guestCompanions}
+              tableName={tableName}
+              tableCapacity={tableCapacity}
+              tableZone={tableZone}
+              onChangeGuestName={setGuestName}
+              onChangeGuestPhone={setGuestPhone}
+              onChangeGuestGroup={setGuestGroup}
+              onChangeGuestCompanions={setGuestCompanions}
+              onChangeTableName={setTableName}
+              onChangeTableCapacity={setTableCapacity}
+              onChangeTableZone={setTableZone}
+              onAddGuest={handleAddGuest}
+              onAddTable={handleAddTable}
+              onUpdateGuest={handleUpdateGuest}
+              onDeleteGuest={handleDeleteGuest}
+              onExportGuestsCSV={handleExportGuestsCSV}
+            />
           )}
 
           {/* 4. DIGITAL INVITATION & QR */}
           {subTab === 'invitation' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              <form onSubmit={handlePublishInvitation} className="lg:col-span-5 festiva-card rounded-3xl p-5 space-y-4">
-                <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Arma tu invitación</h3>
-                <div>
-                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Estilo visual</label>
-                  <select
-                    value={inviteTheme}
-                    onChange={(e) => setInviteTheme(e.target.value as InviteTheme)}
-                    className={festivaSelectClass}
-                  >
-                    <option value="editorial">Editorial Crema &amp; Manzana</option>
-                    <option value="jardin">Jardín Botánico</option>
-                    <option value="nocturno">Manzana Carmín &amp; Hoja Verde</option>
-                    <option value="clasico">Clásico Hacienda</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Mensaje para tus invitados</label>
-                  <textarea
-                    rows={4}
-                    maxLength={600}
-                    value={inviteMessage}
-                    onChange={(e) => setInviteMessage(e.target.value)}
-                    className={festivaTextareaClass}
-                  />
-                </div>
-
-                <label className="flex items-center gap-2.5 text-sm text-[#1F1112]">
-                  <input
-                    type="checkbox"
-                    checked={rsvpEnabled}
-                    onChange={(e) => setRsvpEnabled(e.target.checked)}
-                    className="h-4 w-4 accent-[#C81E2B]"
-                  />
-                  <span>Dejar que confirmen asistencia en línea</span>
-                </label>
-
-                {inviteSavedMsg && (
-                  <p className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-900">{inviteSavedMsg}</p>
-                )}
-
-                <FestivaButton type="submit" variant="primary" className="w-full">
-                  Guardar y publicar invitación
-                </FestivaButton>
-
-                <div className="pt-3 border-t border-[#E5D7D3] flex flex-wrap gap-2">
-                  <FestivaButton
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    className="flex-1"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(inviteUrl);
-                      setInviteCopied(true);
-                      setTimeout(() => setInviteCopied(false), 2000);
-                    }}
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    {inviteCopied ? 'Enlace copiado' : 'Copiar enlace'}
-                  </FestivaButton>
-                  <a
-                    href={`https://wa.me/?text=${encodeURIComponent(
-                      `¡Hola! Te invito a ${selectedEvent.name} el ${formatDateEs(selectedEvent.date)} en ${selectedEvent.location}. Confirma tu asistencia aquí: ${inviteUrl}`
-                    )}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 transition-colors"
-                  >
-                    <Share2 className="h-3.5 w-3.5" />
-                    Mandar por WhatsApp
-                  </a>
-                </div>
-              </form>
-
-              <div className="lg:col-span-7 space-y-5">
-                <FestivaCard padding="lg" className="flex flex-col sm:flex-row items-center gap-6">
-                  <div className="rounded-2xl border border-[#E5D7D3] bg-white p-3 shrink-0">
-                    <QRCodeSVG value={inviteUrl} size={148} bgColor="#FFFFFF" fgColor="#1F1112" />
-                  </div>
-                  <div className="space-y-2 text-center sm:text-left">
-                    <p className="text-xs font-bold text-[#C81E2B]">Así se ve tu invitación</p>
-                    <h3 className="font-display text-2xl font-extrabold text-[#1F1112]">{selectedEvent.name}</h3>
-                    <p className="text-xs text-[#6E5A58]">
-                      {formatDateEs(selectedEvent.date)} {selectedEvent.time ? `· ${selectedEvent.time} hrs` : ''} · {selectedEvent.location}
-                    </p>
-                    <p className="text-xs text-[#6E5A58] italic">"{inviteMessage}"</p>
-                    <a
-                      href={inviteUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-block pt-1 text-xs font-bold text-[#C81E2B] hover:underline"
-                    >
-                      Ver como invitado →
-                    </a>
-                  </div>
-                </FestivaCard>
-
-                {/* Live RSVPs received from invitation link */}
-                <FestivaCard>
-                  <h3 className="font-display text-lg font-extrabold text-[#1F1112]">
-                    Quienes ya respondieron ({rsvps.length})
-                  </h3>
-                  {rsvps.length === 0 ? (
-                    <p className="mt-2 text-xs text-[#6E5A58]">
-                      Cuando compartas tu enlace por WhatsApp o QR, aquí irás viendo quién confirma.
-                    </p>
-                  ) : (
-                    <ul className="mt-3 divide-y divide-[#E5D7D3]">
-                      {rsvps.map((r) => (
-                        <li key={r.id} className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
-                          <div>
-                            <p className="font-bold text-[#1F1112]">{r.guestName}</p>
-                            <p className="text-[#6E5A58]">
-                              {r.attending ? `Asiste (+${r.companions} acompañantes)` : 'No asiste'}
-                              {r.message ? ` · "${r.message}"` : ''}
-                            </p>
-                          </div>
-                          <FestivaButton
-                            type="button"
-                            variant="secondary"
-                            size="sm"
-                            onClick={() => handleImportRsvpAsGuest(r)}
-                          >
-                            Pasar a lista de invitados
-                          </FestivaButton>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </FestivaCard>
-              </div>
-            </div>
+            <EventInvitationPanel
+              selectedEvent={selectedEvent}
+              inviteTheme={inviteTheme}
+              inviteMessage={inviteMessage}
+              rsvpEnabled={rsvpEnabled}
+              inviteSavedMsg={inviteSavedMsg}
+              inviteCopied={inviteCopied}
+              inviteUrl={inviteUrl}
+              rsvps={rsvps}
+              onChangeTheme={setInviteTheme}
+              onChangeMessage={setInviteMessage}
+              onChangeRsvpEnabled={setRsvpEnabled}
+              onCopyUrl={handleCopyInviteUrl}
+              onPublishInvitation={handlePublishInvitation}
+              onImportRsvpAsGuest={handleImportRsvpAsGuest}
+            />
           )}
 
           {/* 5. FINANCES & PAYMENTS */}
@@ -1811,65 +1391,173 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                       <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Registrar pago o anticipo</h3>
                     </div>
                     <p className="text-xs text-[#6E5A58]">
-                      {cardGatewayReady
-                        ? 'Ya puedes pagar con tarjeta en línea o anotar tus transferencias SPEI.'
-                        : 'Los pagos con tarjeta en línea estarán disponibles cuando activemos el cobro con tarjeta; por ahora anota aquí tus transferencias o pagos en efectivo.'}
+                      {txMethod === 'card_gateway_pending'
+                        ? 'Los cobros en línea se vinculan directamente a un contrato formalizado y su importe se calcula y verifica en el servidor.'
+                        : cardGatewayReady
+                          ? 'Paga un contrato formalizado con tarjeta vía Mercado Pago o registra tus transferencias SPEI y pagos en efectivo.'
+                          : 'Los pagos con tarjeta en línea estarán disponibles al activar Mercado Pago en el servidor; por ahora registra aquí tus transferencias SPEI o pagos en efectivo.'}
                     </p>
                     {paymentNotice && (
-                      <div className="flex items-start gap-2 rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
+                      <div
+                        className={`flex items-start gap-2 rounded-xl border p-3 text-xs ${
+                          paymentNoticeTone === 'success'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                            : paymentNoticeTone === 'error'
+                              ? 'bg-red-50 border-red-200 text-red-900'
+                              : 'bg-amber-50 border-amber-200 text-amber-900'
+                        }`}
+                      >
                         <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
                         <span>{paymentNotice}</span>
                       </div>
                     )}
-                    <div className="grid grid-cols-2 gap-2.5">
-                      <select
-                        value={txType}
-                        onChange={(e) => setTxType(e.target.value as TransactionType)}
-                        className={festivaSelectClass}
-                      >
-                        <option value="deposit">Anticipo</option>
-                        <option value="partial">Abono parcial</option>
-                        <option value="final">Liquidación final</option>
-                        <option value="refund_request">Solicitud reembolso</option>
-                      </select>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <select
                         value={txMethod}
-                        onChange={(e) => setTxMethod(e.target.value as TransactionMethod)}
+                        onChange={(e) => {
+                          setTxMethod(e.target.value as TransactionMethod);
+                          setPaymentNotice(null);
+                        }}
                         className={festivaSelectClass}
                       >
                         <option value="bank_transfer">Transferencia SPEI</option>
                         <option value="cash">Efectivo con recibo</option>
-                        <option value="card_gateway_pending">Tarjeta (requiere pasarela)</option>
+                        <option value="card_gateway_pending">Tarjeta en línea (Mercado Pago)</option>
                       </select>
+
+                      {txMethod === 'card_gateway_pending' ? (
+                        <select
+                          value={effectiveGatewayType}
+                          onChange={(e) => setTxType(e.target.value as TransactionType)}
+                          className={festivaSelectClass}
+                        >
+                          {depositPendingForSelected > 0 && <option value="deposit">Anticipo del contrato</option>}
+                          <option value="final">Liquidación / saldo pendiente</option>
+                        </select>
+                      ) : (
+                        <select
+                          value={txType}
+                          onChange={(e) => setTxType(e.target.value as TransactionType)}
+                          className={festivaSelectClass}
+                        >
+                          <option value="deposit">Anticipo</option>
+                          <option value="partial">Abono parcial</option>
+                          <option value="final">Liquidación final</option>
+                          <option value="refund_request">Solicitud reembolso</option>
+                        </select>
+                      )}
                     </div>
-                    <input
-                      type="number"
-                      min={1}
-                      required
-                      value={txAmount || ''}
-                      onChange={(e) => setTxAmount(Number(e.target.value))}
-                      placeholder="Monto en MXN"
-                      className={`${festivaInputClass} tabular-nums`}
-                    />
-                    <input
-                      type="text"
-                      maxLength={120}
-                      value={txProvider}
-                      onChange={(e) => setTxProvider(e.target.value)}
-                      placeholder="Proveedor destinatario"
-                      className={festivaInputClass}
-                    />
-                    <input
-                      type="text"
-                      maxLength={120}
-                      value={txRef}
-                      onChange={(e) => setTxRef(e.target.value)}
-                      placeholder="Folio o referencia bancaria"
-                      className={festivaInputClass}
-                    />
-                    <FestivaButton type="submit" variant="dark" className="w-full">
-                      Guardar movimiento
-                    </FestivaButton>
+
+                    {txMethod === 'card_gateway_pending' ? (
+                      <div className="space-y-3">
+                        {payableContracts.length === 0 ? (
+                          <div className="rounded-2xl border border-[#E5D7D3] bg-[#FAF7F5] p-3.5 text-xs space-y-2">
+                            <p className="font-semibold text-[#1F1112]">
+                              No tienes contratos formalizados con saldo pendiente para este evento.
+                            </p>
+                            <p className="text-[#6E5A58]">
+                              Para proteger tu dinero, Mercado Pago solo cobra sobre contratos aceptados por cliente y proveedor.
+                            </p>
+                            {onOpenContracts && (
+                              <FestivaButton
+                                type="button"
+                                variant="secondary"
+                                size="sm"
+                                onClick={() => onOpenContracts()}
+                              >
+                                <FileCheck2 className="h-3.5 w-3.5 text-[#2E7D32]" />
+                                Revisar contratos
+                              </FestivaButton>
+                            )}
+                          </div>
+                        ) : (
+                          <>
+                            <div>
+                              <label className="block text-xs font-semibold text-[#1F1112] mb-1">
+                                Contrato formalizado a pagar
+                              </label>
+                              <select
+                                value={selectedPayableContract?.id || ''}
+                                onChange={(e) => setTxContractId(e.target.value)}
+                                className={festivaSelectClass}
+                              >
+                                {payableContracts.map((c) => {
+                                  const pend = Math.max(0, (Number(c.totalAmount) || 0) - Math.max(0, Number(c.paidAmount) || 0));
+                                  return (
+                                    <option key={c.id} value={c.id}>
+                                      {c.folio} · {c.providerBusinessName} (Saldo: {formatMXN(pend)})
+                                    </option>
+                                  );
+                                })}
+                              </select>
+                            </div>
+
+                            {selectedPayableContract && (
+                              <div className="rounded-2xl border border-emerald-200 bg-[#EDF7EE]/70 p-3 text-xs space-y-1">
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[#4A3537]">Total pactado:</span>
+                                  <span className="font-mono font-bold text-[#1F1112]">
+                                    {formatMXN(selectedPayableContract.totalAmount)}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between">
+                                  <span className="text-[#4A3537]">Pagado verificado:</span>
+                                  <span className="font-mono font-semibold text-emerald-800">
+                                    {formatMXN(selectedPayableContract.paidAmount || 0)}
+                                  </span>
+                                </div>
+                                <div className="flex items-center justify-between border-t border-emerald-200 pt-1.5 mt-1.5">
+                                  <span className="font-bold text-[#1F1112]">Importe verificado a cobrar:</span>
+                                  <span className="font-mono text-sm font-extrabold text-[#C81E2B]">
+                                    {formatMXN(gatewayPreviewAmount)}
+                                  </span>
+                                </div>
+                              </div>
+                            )}
+
+                            <FestivaButton
+                              type="submit"
+                              variant="dark"
+                              disabled={startingCheckout || !selectedPayableContract}
+                              className="w-full"
+                            >
+                              {startingCheckout ? 'Conectando con Mercado Pago...' : 'Pagar con Mercado Pago'}
+                            </FestivaButton>
+                          </>
+                        )}
+                      </div>
+                    ) : (
+                      <>
+                        <input
+                          type="number"
+                          min={1}
+                          required
+                          value={txAmount || ''}
+                          onChange={(e) => setTxAmount(Number(e.target.value))}
+                          placeholder="Monto en MXN"
+                          className={`${festivaInputClass} tabular-nums`}
+                        />
+                        <input
+                          type="text"
+                          maxLength={120}
+                          value={txProvider}
+                          onChange={(e) => setTxProvider(e.target.value)}
+                          placeholder="Proveedor destinatario"
+                          className={festivaInputClass}
+                        />
+                        <input
+                          type="text"
+                          maxLength={120}
+                          value={txRef}
+                          onChange={(e) => setTxRef(e.target.value)}
+                          placeholder="Folio o referencia bancaria"
+                          className={festivaInputClass}
+                        />
+                        <FestivaButton type="submit" variant="dark" className="w-full">
+                          Guardar movimiento
+                        </FestivaButton>
+                      </>
+                    )}
                   </form>
                 </div>
 
@@ -1946,7 +1634,22 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
                                 {t.providerName || 'Movimiento'} · {t.type === 'deposit' ? 'Anticipo' : t.type === 'final' ? 'Liquidación' : t.type === 'refund_request' ? 'Reembolso' : 'Abono'}
                               </p>
                               <p className="text-[#6E5A58]">
-                                {t.method === 'bank_transfer' ? 'Transferencia SPEI' : 'Efectivo'} {t.reference ? `· Ref: ${t.reference}` : ''}
+                                {t.method === 'bank_transfer'
+                                  ? 'Transferencia SPEI'
+                                  : t.method === 'card_gateway_pending'
+                                    ? 'Mercado Pago en línea'
+                                    : 'Efectivo'}{' '}
+                                {t.reference ? `· Ref: ${t.reference}` : ''}{' '}
+                                ·{' '}
+                                <span className={t.status === 'verified' ? 'font-bold text-emerald-700' : ''}>
+                                  {t.status === 'verified'
+                                    ? 'Verificado'
+                                    : t.status === 'pending'
+                                      ? 'Pendiente'
+                                      : t.status === 'cancelled'
+                                        ? 'Cancelado'
+                                        : 'Registrado'}
+                                </span>
                               </p>
                             </div>
                             <span className="font-mono font-bold text-[#1F1112] tabular-nums">{formatMXN(t.amount)}</span>
@@ -1962,275 +1665,51 @@ export const EventOrganizer: React.FC<EventOrganizerProps> = ({
 
           {/* 6. PROVIDERS & QUOTES FOR EVENT */}
           {subTab === 'providers' && (
-            <FestivaCard padding="lg" className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h3 className="font-display text-lg font-extrabold text-[#1F1112]">Proveedores de este evento</h3>
-                  <p className="text-xs text-[#6E5A58]">Precios que pediste y servicios contratados</p>
-                </div>
-                <FestivaButton type="button" variant="primary" size="sm" onClick={() => onNavigateMarketplace()}>
-                  Encuentra todo para tu evento
-                </FestivaButton>
-              </div>
-
-              {eventQuotes.length === 0 ? (
-                <p className="text-sm text-[#6E5A58]">
-                  Todavía no has pedido precios para {selectedEvent.name}. Entra a Encuentra todo para tu evento y pide precios reales.
-                </p>
-              ) : (
-                <div className="divide-y divide-[#E5D7D3]">
-                  {eventQuotes.map((q) => {
-                    const linkedContract = contracts.find((c) => c.quoteId === q.id);
-                    return (
-                      <div key={q.id} className="py-3.5 flex flex-wrap items-center justify-between gap-3">
-                        <div>
-                          <p className="text-sm font-bold text-[#1F1112]">{q.providerName}</p>
-                          <p className="text-xs text-[#6E5A58]">
-                            {q.serviceCategory || 'Servicio'} · Estado: <strong className="text-[#1F1112]">{q.status}</strong>
-                            {linkedContract ? ` · Contrato ${linkedContract.folio} (${CONTRACT_STATUS_LABELS[linkedContract.status]})` : ''}
-                          </p>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-2.5">
-                          {typeof q.proposedAmount === 'number' && (
-                            <span className="font-mono text-sm font-bold text-[#C81E2B] tabular-nums">
-                              {formatMXN(q.proposedAmount)}
-                            </span>
-                          )}
-                          {linkedContract && onOpenContracts && (
-                            <FestivaButton
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => onOpenContracts(linkedContract.id)}
-                            >
-                              <FileCheck2 className="h-3.5 w-3.5 text-[#2E7D32]" />
-                              Ver contrato
-                            </FestivaButton>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </FestivaCard>
+            <EventProvidersPanel
+              selectedEvent={selectedEvent}
+              eventQuotes={eventQuotes}
+              contracts={contracts}
+              onNavigateMarketplace={onNavigateMarketplace}
+              onOpenContracts={onOpenContracts}
+            />
           )}
         </>
       )}
 
       {/* CREATE / EDIT EVENT MODAL */}
-      {showEventModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-3xl border border-[#E5D7D3] bg-white p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
-            <h2 className="font-display text-2xl font-extrabold text-[#1F1112]">
-              {editingEvent ? 'Editar mi plan' : '¿Qué vamos a celebrar?'}
-            </h2>
-            <p className="mt-1 text-xs text-[#6E5A58]">
-              Cuéntanos lo básico de tu evento y lo que quieres gastar en MXN.
-            </p>
-            {formError && (
-              <div className="mt-4">
-                <ErrorBanner
-                  title="Atención"
-                  message={formError}
-                  onDismiss={() => setFormError(null)}
-                />
-                {!user && onRequireAuth && (
-                  <FestivaButton
-                    type="button"
-                    variant="dark"
-                    size="sm"
-                    className="mt-2 w-full"
-                    onClick={() => {
-                      setShowEventModal(false);
-                      onRequireAuth();
-                    }}
-                  >
-                    Iniciar sesión o crear cuenta para guardar
-                  </FestivaButton>
-                )}
-              </div>
-            )}
-            <form onSubmit={handleSaveEvent} className="mt-4 space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-[#1F1112] mb-1">Nombre del evento</label>
-                <input
-                  type="text"
-                  required
-                  maxLength={140}
-                  value={evName}
-                  onChange={(e) => setEvName(e.target.value)}
-                  placeholder="Ej. Boda de Sofía y Diego / XV Años de Valeria"
-                  className={festivaInputClass}
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Categoría</label>
-                  <select
-                    value={evCategory}
-                    onChange={(e) => setEvCategory(e.target.value)}
-                    className={festivaSelectClass}
-                  >
-                    {EVENT_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Estado</label>
-                  <select
-                    value={evStatus}
-                    onChange={(e) => setEvStatus(e.target.value as EventStatus)}
-                    className={festivaSelectClass}
-                  >
-                    <option value="planning">En planeación</option>
-                    <option value="confirmed">Confirmado</option>
-                    <option value="in_progress">En curso</option>
-                    <option value="completed">Finalizado</option>
-                    <option value="cancelled">Cancelado</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Fecha</label>
-                  <input
-                    type="date"
-                    required
-                    value={evDate}
-                    onChange={(e) => setEvDate(e.target.value)}
-                    className={festivaInputClass}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Hora</label>
-                  <input
-                    type="time"
-                    value={evTime}
-                    onChange={(e) => setEvTime(e.target.value)}
-                    className={festivaInputClass}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Ubicación / Salón</label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={180}
-                    value={evLocation}
-                    onChange={(e) => setEvLocation(e.target.value)}
-                    placeholder="Ej. Jardín Las Fuentes, Centro"
-                    className={festivaInputClass}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Zona de operación</label>
-                  <input
-                    type="text"
-                    readOnly
-                    value="Acámbaro, Guanajuato"
-                    className={`${festivaInputClass} bg-[#FAF7F5] font-semibold text-[#2E7D32] cursor-default`}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Invitados estimados</label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={50000}
-                    required
-                    value={evGuests}
-                    onChange={(e) => setEvGuests(Number(e.target.value))}
-                    className={`${festivaInputClass} tabular-nums`}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-[#1F1112] mb-1">Presupuesto (MXN)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    required
-                    value={evBudget}
-                    onChange={(e) => setEvBudget(Number(e.target.value))}
-                    className={`${festivaInputClass} tabular-nums`}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-semibold text-[#1F1112]">Imagen de portada</label>
-                  <label className="inline-flex items-center gap-1.5 text-xs font-bold text-[#C81E2B] cursor-pointer hover:underline">
-                    <Upload className="h-3.5 w-3.5" />
-                    <span>{uploadingCover ? 'Subiendo imagen...' : 'Subir mi propia foto'}</span>
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (file) handleUploadCoverFile(file, editingEvent?.id);
-                      }}
-                    />
-                  </label>
-                </div>
-                {evCover ? (
-                  <div className="relative mb-2 h-28 overflow-hidden rounded-2xl border border-[#E5D7D3]">
-                    <img src={evCover} alt="Vista previa de portada" referrerPolicy="no-referrer" className="h-full w-full object-cover" />
-                    <button
-                      type="button"
-                      onClick={() => setEvCover('')}
-                      className="absolute bottom-2 right-2 rounded-lg bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs hover:bg-black/80"
-                    >
-                      Quitar foto
-                    </button>
-                  </div>
-                ) : (
-                  <p className="text-[11px] text-[#6E5A58]">No has asignado una foto aún (opcional).</p>
-                )}
-              </div>
-
-
-              <div>
-                <label className="block text-xs font-semibold text-[#1F1112] mb-1">Descripción o notas</label>
-                <textarea
-                  rows={2}
-                  maxLength={1500}
-                  value={evDesc}
-                  onChange={(e) => setEvDesc(e.target.value)}
-                  className={festivaTextareaClass}
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-3 pt-2">
-                <FestivaButton
-                  type="button"
-                  variant="ghost"
-                  onClick={() => setShowEventModal(false)}
-                >
-                  Cancelar
-                </FestivaButton>
-                <FestivaButton
-                  type="submit"
-                  variant="primary"
-                  disabled={savingEvent}
-                >
-                  {savingEvent ? 'Guardando...' : editingEvent ? 'Guardar cambios' : 'Organizar mi evento'}
-                </FestivaButton>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <EventFormModal
+        isOpen={showEventModal}
+        editingEvent={editingEvent}
+        isAuthenticated={Boolean(user)}
+        formError={formError}
+        evName={evName}
+        evCategory={evCategory}
+        evStatus={evStatus}
+        evDate={evDate}
+        evTime={evTime}
+        evLocation={evLocation}
+        evGuests={evGuests}
+        evBudget={evBudget}
+        evCover={evCover}
+        evDesc={evDesc}
+        uploadingCover={uploadingCover}
+        savingEvent={savingEvent}
+        onChangeName={setEvName}
+        onChangeCategory={setEvCategory}
+        onChangeStatus={setEvStatus}
+        onChangeDate={setEvDate}
+        onChangeTime={setEvTime}
+        onChangeLocation={setEvLocation}
+        onChangeGuests={setEvGuests}
+        onChangeBudget={setEvBudget}
+        onChangeCover={setEvCover}
+        onChangeDesc={setEvDesc}
+        onDismissError={() => setFormError(null)}
+        onRequireAuth={onRequireAuth}
+        onUploadCoverFile={handleUploadCoverFile}
+        onSubmit={handleSaveEvent}
+        onClose={() => setShowEventModal(false)}
+      />
     </div>
   );
 };

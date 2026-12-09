@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   collection,
+  doc,
+  getDoc,
+  limit,
   onSnapshot,
   query,
   where,
@@ -22,7 +25,7 @@ import {
   RefreshCw,
   Scale,
 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import {
   CONTRACT_STATUS_LABELS,
@@ -36,6 +39,7 @@ import {
   generateContractFromQuote,
   previewCancellationSplit,
   promoteDraftToPending,
+  repairMissingContractVersion,
   submitElectronicAcceptance,
   updateContractLifecycleState,
   verifyContractIntegrityServer,
@@ -53,15 +57,19 @@ import {
   type ProviderProfile,
   type Quote,
 } from '../types/festiva';
-import { EmptyState, ErrorBanner } from './UIStates';
-import { AppleMiniPair } from './AppleIllustrations';
+import { EmptyState, ErrorBanner } from './ui/UIStates';
+import { FestivaMarkSVG } from './ui/FestivaLogo';
 import {
   FestivaButton,
   FestivaCard,
   FestivaSectionHeader,
   festivaInputClass,
-  festivaTextareaClass,
-} from './FestivaUI';
+} from './ui/FestivaUI';
+import {
+  AmendContractModal,
+  CancelContractModal,
+  DisputeContractModal,
+} from './contracts/ContractModals';
 
 interface ContractsHubProps {
   contracts: ContractRecord[];
@@ -69,6 +77,9 @@ interface ContractsHubProps {
   events: FestivaEvent[];
   providers: ProviderProfile[];
   initialContractId?: string | null;
+  seededVersions?: ContractVersion[];
+  initialNotice?: string | null;
+  onDismissInitialNotice?: () => void;
   onNavigateQuotes?: () => void;
 }
 
@@ -89,6 +100,9 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
   events,
   providers,
   initialContractId = null,
+  seededVersions = [],
+  initialNotice = null,
+  onDismissInitialNotice,
   onNavigateQuotes,
 }) => {
   const { user, profile } = useAuth();
@@ -98,17 +112,18 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
 
   // Selected contract related immutable records
   const [versions, setVersions] = useState<ContractVersion[]>([]);
+  const [versionsLoading, setVersionsLoading] = useState(false);
+  const [repairingVersion, setRepairingVersion] = useState(false);
+  const [fetchedDeepLinkContract, setFetchedDeepLinkContract] = useState<ContractRecord | null>(null);
+  const [loadingDeepLink, setLoadingDeepLink] = useState(false);
   const [acceptances, setAcceptances] = useState<ContractAcceptance[]>([]);
   const [auditEvents, setAuditEvents] = useState<ContractEvent[]>([]);
   const [viewingVersionNum, setViewingVersionNum] = useState<number | null>(null);
   const [activePanelTab, setActivePanelTab] = useState<'document' | 'history'>('document');
   const [showCanonicalRaw, setShowCanonicalRaw] = useState(false);
 
-  // Electronic acceptance checkboxes (MUST start false / NEVER preselected)
+  // Electronic acceptance checkbox (MUST start false / NEVER preselected)
   const [checkboxAck, setCheckboxAck] = useState(false);
-  const [expressConsentAck, setExpressConsentAck] = useState(false);
-  const [legalDisclaimerAck, setLegalDisclaimerAck] = useState(false);
-  const [advancedSigInput, setAdvancedSigInput] = useState('');
   const [submittingAcceptance, setSubmittingAcceptance] = useState(false);
 
   // Amendment / new version modal
@@ -154,16 +169,63 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
   } | null>(null);
   const [verifyingIntegrity, setVerifyingIntegrity] = useState(false);
   const [generatingMissingId, setGeneratingMissingId] = useState<string | null>(null);
+  const [lifecycleBusy, setLifecycleBusy] = useState(false);
 
   useEffect(() => {
     if (initialContractId) {
       setSelectedContractId(initialContractId);
+      setStatusFilter('all');
+      setSearchTerm('');
+      setActivePanelTab('document');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
     }
   }, [initialContractId]);
 
+  useEffect(() => {
+    if (initialNotice) {
+      setNotice(initialNotice);
+    }
+  }, [initialNotice]);
+
   const sortedContracts = useMemo(() => {
-    return [...contracts].sort((a, b) => (b.generatedAtIso || '').localeCompare(a.generatedAtIso || ''));
-  }, [contracts]);
+    const map = new Map<string, ContractRecord>();
+    if (fetchedDeepLinkContract) {
+      map.set(fetchedDeepLinkContract.id, fetchedDeepLinkContract);
+    }
+    for (const c of contracts) {
+      map.set(c.id, c);
+    }
+    return Array.from(map.values()).sort((a, b) => (b.generatedAtIso || '').localeCompare(a.generatedAtIso || ''));
+  }, [contracts, fetchedDeepLinkContract]);
+
+  // Direct Firestore fallback if navigating immediately to a contract before snapshot arrives
+  useEffect(() => {
+    if (!user || !selectedContractId) {
+      setLoadingDeepLink(false);
+      return;
+    }
+    const alreadyInList = contracts.some((c) => c.id === selectedContractId);
+    if (alreadyInList) {
+      setLoadingDeepLink(false);
+      return;
+    }
+    let active = true;
+    setLoadingDeepLink(true);
+    getDoc(doc(db, 'contracts', selectedContractId))
+      .then((snap) => {
+        if (!active) return;
+        if (snap.exists()) {
+          setFetchedDeepLinkContract({ id: snap.id, ...(snap.data() as Omit<ContractRecord, 'id'>) });
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingDeepLink(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user, selectedContractId, contracts]);
 
   const filteredContracts = useMemo(() => {
     return sortedContracts.filter((c) => {
@@ -192,9 +254,10 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
     if (selectedContractId) {
       const found = sortedContracts.find((c) => c.id === selectedContractId);
       if (found) return found;
+      if (loadingDeepLink) return null;
     }
     return filteredContracts[0] || sortedContracts[0] || null;
-  }, [sortedContracts, filteredContracts, selectedContractId]);
+  }, [sortedContracts, filteredContracts, selectedContractId, loadingDeepLink]);
 
   // Hired quotes that do not yet have a generated contract (for seamless back-compat generation)
   const hiredQuotesWithoutContract = useMemo(() => {
@@ -202,12 +265,9 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
     return quotes.filter((q) => q.status === 'hired' && !existingQuoteIds.has(q.id));
   }, [quotes, contracts]);
 
-  // Reset acceptance checkboxes whenever selected contract or version changes (never preselected)
+  // Reset acceptance checkbox whenever selected contract or version changes (never preselected)
   useEffect(() => {
     setCheckboxAck(false);
-    setExpressConsentAck(false);
-    setLegalDisclaimerAck(false);
-    setAdvancedSigInput('');
     setIntegrityResult(null);
     setViewingVersionNum(selectedContract?.currentVersion ?? null);
   }, [selectedContract?.id, selectedContract?.currentVersion]);
@@ -216,6 +276,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
   useEffect(() => {
     if (!user || !selectedContract) {
       setVersions([]);
+      setVersionsLoading(false);
       setAcceptances([]);
       setAuditEvents([]);
       return;
@@ -223,31 +284,51 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
 
     const cid = selectedContract.id;
     const partyField = selectedContract.clientId === user.uid ? 'clientId' : 'providerOwnerId';
+    setVersionsLoading(true);
 
     const unsubVer = onSnapshot(
-      query(collection(db, 'contractVersions'), where(partyField, '==', user.uid), where('contractId', '==', cid)),
+      query(
+        collection(db, 'contractVersions'),
+        where(partyField, '==', user.uid),
+        where('contractId', '==', cid),
+        limit(50)
+      ),
       (snap) => {
         const list = snap.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<ContractVersion, 'id'>) }))
           .sort((a, b) => b.versionNumber - a.versionNumber);
         setVersions(list);
+        setVersionsLoading(false);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'contractVersions')
+      () => {
+        setVersionsLoading(false);
+        setErrorMsg('No pudimos cargar las versiones del contrato.');
+      }
     );
 
     const unsubAcc = onSnapshot(
-      query(collection(db, 'contractAcceptances'), where(partyField, '==', user.uid), where('contractId', '==', cid)),
+      query(
+        collection(db, 'contractAcceptances'),
+        where(partyField, '==', user.uid),
+        where('contractId', '==', cid),
+        limit(50)
+      ),
       (snap) => {
         const list = snap.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<ContractAcceptance, 'id'>) }))
           .sort((a, b) => (b.acceptedAtIso || '').localeCompare(a.acceptedAtIso || ''));
         setAcceptances(list);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'contractAcceptances')
+      () => setErrorMsg('No pudimos cargar las constancias de aceptación.')
     );
 
     const unsubEv = onSnapshot(
-      query(collection(db, 'contractEvents'), where(partyField, '==', user.uid), where('contractId', '==', cid)),
+      query(
+        collection(db, 'contractEvents'),
+        where(partyField, '==', user.uid),
+        where('contractId', '==', cid),
+        limit(50)
+      ),
       (snap) => {
         const list = snap.docs
           .map((d) => ({ id: d.id, ...(d.data() as Omit<ContractEvent, 'id'>) }))
@@ -258,7 +339,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
           });
         setAuditEvents(list);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'contractEvents')
+      () => setErrorMsg('No pudimos cargar la bitácora de auditoría del contrato.')
     );
 
     return () => {
@@ -294,11 +375,21 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
     };
   }, [showCancelModal, selectedContract?.id, cancelCoveredAmount, cancelForceMajeure, user]);
 
+  const effectiveVersions = useMemo(() => {
+    if (!selectedContract) return versions;
+    const seededForContract = seededVersions.filter((v) => v.contractId === selectedContract.id);
+    if (seededForContract.length === 0) return versions;
+    const map = new Map<number, ContractVersion>();
+    for (const v of seededForContract) map.set(v.versionNumber, v);
+    for (const v of versions) map.set(v.versionNumber, v);
+    return Array.from(map.values()).sort((a, b) => b.versionNumber - a.versionNumber);
+  }, [versions, seededVersions, selectedContract]);
+
   const activeVersionObj = useMemo(() => {
     if (!selectedContract) return null;
     const targetVer = viewingVersionNum ?? selectedContract.currentVersion;
-    return versions.find((v) => v.versionNumber === targetVer) || versions[0] || null;
-  }, [versions, selectedContract, viewingVersionNum]);
+    return effectiveVersions.find((v) => v.versionNumber === targetVer) || effectiveVersions[0] || null;
+  }, [effectiveVersions, selectedContract, viewingVersionNum]);
 
   const userPartyRole: ContractPartyRole | null = useMemo(() => {
     if (!user || !selectedContract) return null;
@@ -356,12 +447,36 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
         eventRecord: ev,
         providerRecord: prov,
       });
+      setFetchedDeepLinkContract(created.contract);
       setSelectedContractId(created.contractId);
-      setNotice(`Contrato ${created.folio} generado automáticamente con huella SHA-256.`);
+      setStatusFilter('all');
+      setSearchTerm('');
+      setActivePanelTab('document');
+      setNotice(`Contrato ${created.folio} generado automáticamente con términos, condiciones y huella SHA-256.`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'No pudimos generar el contrato.');
     } finally {
       setGeneratingMissingId(null);
+    }
+  }
+
+  async function handleRepairVersion() {
+    if (!user || !selectedContract) return;
+    setRepairingVersion(true);
+    setErrorMsg(null);
+    try {
+      const repaired = await repairMissingContractVersion({
+        contract: selectedContract,
+        actorUid: user.uid,
+        actorName: actorDisplayName,
+        actorRole: userPartyRole || 'client',
+      });
+      setVersions((prev) => [repaired, ...prev.filter((v) => v.versionNumber !== repaired.versionNumber)]);
+      setNotice(`Versión v${repaired.versionNumber} del contrato restaurada y lista para aceptar.`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'No se pudo cargar la versión del contrato.');
+    } finally {
+      setRepairingVersion(false);
     }
   }
 
@@ -458,7 +573,11 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
   function openCancelModal() {
     if (!selectedContract) return;
     setCancelReason('');
-    setCancelCoveredAmount(selectedContract.depositAmount);
+    setCancelCoveredAmount(
+      selectedContract.paidAmount && selectedContract.paidAmount > 0
+        ? selectedContract.paidAmount
+        : selectedContract.depositAmount
+    );
     setCancelForceMajeure(false);
     setShowCancelModal(true);
   }
@@ -555,7 +674,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 pb-24 lg:pb-8">
       {/* Header */}
       <FestivaSectionHeader
         kicker="Contratos digitales FESTIVA"
@@ -578,9 +697,21 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
       )}
 
       {notice && (
-        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900">
-          <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
-          <span>{notice}</span>
+        <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-900">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
+            <span>{notice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setNotice(null);
+              onDismissInitialNotice?.();
+            }}
+            className="font-bold text-emerald-800 hover:underline shrink-0"
+          >
+            Cerrar
+          </button>
         </div>
       )}
 
@@ -648,11 +779,16 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
         />
       </div>
 
-      {sortedContracts.length === 0 ? (
+      {loadingDeepLink && !selectedContract ? (
+        <FestivaCard className="p-8 text-center text-sm text-[#6E5A58] flex flex-col items-center gap-3">
+          <RefreshCw className="h-6 w-6 animate-spin text-[#C81E2B]" />
+          <span>Cargando tu contrato generado y sus términos y condiciones...</span>
+        </FestivaCard>
+      ) : sortedContracts.length === 0 ? (
         <EmptyState
           icon={FileText}
           title="Todavía no tienes contratos digitales"
-          description="Cuando confirmes una contratación en Cotizaciones, aquí aparecerá automáticamente el contrato individual listo para revisar, aceptar y descargar en PDF."
+          description="Cuando confirmes una contratación en Explorar o Cotizaciones, aquí aparecerá automáticamente el contrato individual listo para revisar, aceptar y descargar en PDF."
           actionLabel={onNavigateQuotes ? 'Ir a Cotizaciones' : undefined}
           onAction={onNavigateQuotes}
         />
@@ -716,7 +852,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
               <FestivaCard padding="lg" className="space-y-4 border-t-4 border-t-[#2E7D32]">
                 <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#E5D7D3] pb-4">
                   <div className="flex items-start gap-3">
-                    <AppleMiniPair className="h-9 w-12 hidden sm:block shrink-0 mt-0.5" />
+                    <FestivaMarkSVG className="h-9 w-9 hidden sm:block shrink-0 mt-0.5" />
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-mono text-xs font-bold text-[#C81E2B]">
@@ -885,14 +1021,25 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                         type="button"
                         variant="primary"
                         size="sm"
-                        onClick={() =>
-                          promoteDraftToPending({
-                            contract: selectedContract,
-                            actorUid: user!.uid,
-                            actorName: actorDisplayName,
-                            actorRole: userPartyRole,
-                          })
-                        }
+                        disabled={lifecycleBusy}
+                        onClick={async () => {
+                          if (!user) return;
+                          setLifecycleBusy(true);
+                          setErrorMsg(null);
+                          try {
+                            await promoteDraftToPending({
+                              contract: selectedContract,
+                              actorUid: user.uid,
+                              actorName: actorDisplayName,
+                              actorRole: userPartyRole,
+                            });
+                            setNotice('Contrato enviado para revisión y aceptación electrónica.');
+                          } catch (err) {
+                            setErrorMsg(err instanceof Error ? err.message : 'No se pudo enviar el contrato.');
+                          } finally {
+                            setLifecycleBusy(false);
+                          }
+                        }}
                       >
                         Enviar para firmas
                       </FestivaButton>
@@ -931,20 +1078,30 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                     {selectedContract.status === 'formalized' && userPartyRole && (
                       <button
                         type="button"
+                        disabled={lifecycleBusy}
                         onClick={async () => {
-                          await updateContractLifecycleState({
-                            contract: selectedContract,
-                            nextStatus: 'completed',
-                            actorUid: user!.uid,
-                            actorName: actorDisplayName,
-                            actorRole: userPartyRole,
-                          });
-                          setNotice('Contrato marcado como finalizado.');
+                          if (!user) return;
+                          setLifecycleBusy(true);
+                          setErrorMsg(null);
+                          try {
+                            await updateContractLifecycleState({
+                              contract: selectedContract,
+                              nextStatus: 'completed',
+                              actorUid: user.uid,
+                              actorName: actorDisplayName,
+                              actorRole: userPartyRole,
+                            });
+                            setNotice('Contrato marcado como finalizado.');
+                          } catch (err) {
+                            setErrorMsg(err instanceof Error ? err.message : 'No se pudo finalizar el contrato.');
+                          } finally {
+                            setLifecycleBusy(false);
+                          }
                         }}
-                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 transition-colors"
+                        className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-800 disabled:opacity-60 transition-colors"
                       >
                         <CheckCircle2 className="h-3.5 w-3.5" />
-                        Finalizar servicio
+                        {lifecycleBusy ? 'Guardando...' : 'Finalizar servicio'}
                       </button>
                     )}
 
@@ -985,11 +1142,11 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                     }`}
                   >
                     <History className="h-3.5 w-3.5" />
-                    Historial y auditoría ({versions.length} ver · {acceptances.length} firmas)
+                    Historial y auditoría ({effectiveVersions.length} ver · {acceptances.length} firmas)
                   </button>
                 </div>
 
-                {versions.length > 1 && (
+                {effectiveVersions.length > 1 && (
                   <div className="flex items-center gap-2 text-xs">
                     <span className="text-[#6E5A58]">Versión visible:</span>
                     <select
@@ -997,7 +1154,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                       onChange={(e) => setViewingVersionNum(Number(e.target.value))}
                       className="min-h-[38px] rounded-xl border border-[#E5D7D3] bg-white px-3 font-mono font-semibold text-[#1F1112] focus:border-[#C81E2B] focus:outline-none"
                     >
-                      {versions.map((v) => (
+                      {effectiveVersions.map((v) => (
                         <option key={v.id} value={v.versionNumber}>
                           v{v.versionNumber} {v.versionNumber === selectedContract.currentVersion ? '(Vigente)' : '(Histórica)'}
                         </option>
@@ -1053,6 +1210,44 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                         </p>
                       </div>
                     </div>
+
+                    {/* Server-Verified Payment Progress */}
+                    {((selectedContract.paidAmount ?? 0) > 0 ||
+                      Boolean(selectedContract.paymentStatus) ||
+                      selectedContract.status === 'formalized') && (
+                      <div className="rounded-2xl border border-[#E5D7D3] bg-[#FAF7F5] p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div className="flex flex-wrap items-center gap-4">
+                          <div>
+                            <span className="text-[#6E5A58]">Pagado verificado: </span>
+                            <strong className="font-mono text-emerald-800 tabular-nums">
+                              {formatMoneyMXN(selectedContract.paidAmount ?? 0)}
+                            </strong>
+                          </div>
+                          <div>
+                            <span className="text-[#6E5A58]">Saldo pendiente real: </span>
+                            <strong className="font-mono text-[#C81E2B] tabular-nums">
+                              {formatMoneyMXN(
+                                selectedContract.pendingBalance ??
+                                  Math.max(0, selectedContract.totalAmount - (selectedContract.paidAmount ?? 0))
+                              )}
+                            </strong>
+                          </div>
+                        </div>
+                        <span className="rounded-full border border-[#E5D7D3] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#1F1112]">
+                          {selectedContract.paymentStatus === 'paid'
+                            ? 'Pago liquidado'
+                            : selectedContract.paymentStatus === 'partial'
+                              ? 'Pago parcial verificado'
+                              : selectedContract.paymentStatus === 'under_review'
+                                ? 'Pago en revisión'
+                                : selectedContract.paymentStatus === 'refunded'
+                                  ? 'Reembolsado'
+                                  : selectedContract.paymentStatus === 'partially_refunded'
+                                    ? 'Reembolso parcial'
+                                    : 'Pendiente de cobro en línea'}
+                        </span>
+                      </div>
+                    )}
 
                     {/* Parties & Event Info */}
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
@@ -1189,11 +1384,11 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                   {canUserAcceptCurrent && activeVersionObj ? (
                     <form
                       onSubmit={handleSubmitAcceptance}
-                      className="sticky bottom-6 z-30 overflow-hidden rounded-3xl border-2 border-[#2E7D32] bg-white/95 backdrop-blur-md p-5 sm:p-6 shadow-2xl space-y-4"
+                      className="sticky bottom-20 lg:bottom-6 z-30 overflow-hidden rounded-3xl border-2 border-[#2E7D32] bg-white/95 backdrop-blur-md p-5 sm:p-6 shadow-2xl space-y-4"
                     >
                       <div className="h-1.5 w-full -mt-5 sm:-mt-6 -mx-5 sm:-mx-6 mb-3 bg-[#2E7D32]" aria-hidden="true" />
                       <div>
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
                           <p className="text-xs font-bold uppercase tracking-wider text-[#2E7D32]">
                             Aceptación de contrato · {userPartyRole === 'client' ? 'Organizador' : 'Proveedor'}
                           </p>
@@ -1214,12 +1409,7 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                           <input
                             type="checkbox"
                             checked={checkboxAck}
-                            onChange={(e) => {
-                              const checked = e.target.checked;
-                              setCheckboxAck(checked);
-                              setExpressConsentAck(checked);
-                              setLegalDisclaimerAck(checked);
-                            }}
+                            onChange={(e) => setCheckboxAck(e.target.checked)}
                             className="mt-0.5 h-5 w-5 accent-[#2E7D32] rounded shrink-0 cursor-pointer"
                           />
                           <span className="text-[#1F1112] leading-relaxed select-none">
@@ -1244,6 +1434,27 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                         </FestivaButton>
                       </div>
                     </form>
+                  ) : canUserAcceptCurrent && versionsLoading ? (
+                    <div className="rounded-3xl border border-[#E5D7D3] bg-white p-5 flex items-center gap-3 text-xs text-[#6E5A58]">
+                      <RefreshCw className="h-4 w-4 animate-spin text-[#2E7D32] shrink-0" />
+                      <span>Cargando versión vigente y términos para habilitar la aceptación...</span>
+                    </div>
+                  ) : canUserAcceptCurrent && !activeVersionObj ? (
+                    <div className="rounded-3xl border border-amber-200 bg-amber-50 p-5 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900">
+                      <span>
+                        Falta sincronizar la versión v{selectedContract.currentVersion} de este contrato para registrar tu aceptación.
+                      </span>
+                      <FestivaButton
+                        type="button"
+                        variant="primary"
+                        size="sm"
+                        disabled={repairingVersion}
+                        onClick={handleRepairVersion}
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${repairingVersion ? 'animate-spin' : ''}`} />
+                        {repairingVersion ? 'Sincronizando...' : 'Habilitar aceptación del contrato'}
+                      </FestivaButton>
+                    </div>
                   ) : userAlreadyAcceptedCurrent ? (
                     <div className="rounded-3xl border border-emerald-300 bg-[#EDF7EE] p-5 flex items-center justify-between gap-3 text-xs text-[#1B5E20]">
                       <div className="flex items-center gap-3">
@@ -1269,10 +1480,10 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
                 <div className="space-y-5">
                   <FestivaCard className="space-y-3">
                     <h3 className="font-display text-lg font-extrabold text-[#1F1112]">
-                      Versiones históricas inmutables ({versions.length})
+                      Versiones históricas inmutables ({effectiveVersions.length})
                     </h3>
                     <div className="divide-y divide-[#E5D7D3] text-xs">
-                      {versions.map((v) => (
+                      {effectiveVersions.map((v) => (
                         <div key={v.id} className="py-3 space-y-1.5">
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <span className="font-bold text-[#1F1112]">
@@ -1361,326 +1572,80 @@ export const ContractsHub: React.FC<ContractsHubProps> = ({
         </div>
       )}
 
-      {/* AMEND / NEW VERSION MODAL */}
-      {showAmendModal && selectedContract && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-2xl rounded-3xl border border-[#E5D7D3] bg-white p-6 shadow-2xl max-h-[92vh] overflow-y-auto space-y-4">
-            <div className="flex items-start justify-between gap-3 border-b border-[#E5D7D3] pb-3">
-              <div>
-                <h2 className="font-display text-xl font-extrabold text-[#1F1112]">
-                  Emitir nueva versión (v{selectedContract.currentVersion + 1})
-                </h2>
-                <p className="mt-1 text-xs text-[#6E5A58]">
-                  La versión anterior queda guardada sin cambios. Al publicar v{selectedContract.currentVersion + 1}, ambas partes deberán aceptar nuevamente.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowAmendModal(false)}
-                className="text-xs font-bold text-[#6E5A58] hover:text-[#1F1112]"
-              >
-                Cerrar
-              </button>
-            </div>
+      <AmendContractModal
+        isOpen={showAmendModal}
+        contract={selectedContract}
+        amendSummary={amendSummary}
+        amendDate={amendDate}
+        amendTime={amendTime}
+        amendLocation={amendLocation}
+        amendTotal={amendTotal}
+        amendDeposit={amendDeposit}
+        amendDesc={amendDesc}
+        amendTerms={amendTerms}
+        amendPolicy={amendPolicy}
+        amendAdvSig={amendAdvSig}
+        submittingAmend={submittingAmend}
+        onChangeSummary={setAmendSummary}
+        onChangeDate={setAmendDate}
+        onChangeTime={setAmendTime}
+        onChangeLocation={setAmendLocation}
+        onChangeTotal={setAmendTotal}
+        onChangeDeposit={setAmendDeposit}
+        onChangeDesc={setAmendDesc}
+        onChangeTerms={setAmendTerms}
+        onChangePolicy={setAmendPolicy}
+        onChangeAdvSig={setAmendAdvSig}
+        onSubmit={handleSubmitAmendment}
+        onClose={() => setShowAmendModal(false)}
+      />
 
-            <form onSubmit={handleSubmitAmendment} className="space-y-3.5 text-xs">
-              <div>
-                <label className="block font-bold text-[#1F1112] mb-1">Motivo de la modificación *</label>
-                <input
-                  type="text"
-                  required
-                  minLength={3}
-                  maxLength={400}
-                  value={amendSummary}
-                  onChange={(e) => setAmendSummary(e.target.value)}
-                  placeholder="Ej. Ajuste de horario y ampliación de 2 horas de servicio"
-                  className={`${festivaInputClass} text-xs`}
-                />
-              </div>
+      <CancelContractModal
+        isOpen={showCancelModal}
+        contract={selectedContract}
+        cancelCoveredAmount={cancelCoveredAmount}
+        cancelForceMajeure={cancelForceMajeure}
+        cancelReason={cancelReason}
+        cancelPreview={cancelPreview}
+        calculatingSplit={calculatingSplit}
+        submittingCancel={submittingCancel}
+        onChangeCoveredAmount={setCancelCoveredAmount}
+        onChangeForceMajeure={setCancelForceMajeure}
+        onChangeReason={setCancelReason}
+        onSubmit={handleConfirmCancel}
+        onClose={() => setShowCancelModal(false)}
+      />
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block font-bold text-[#1F1112] mb-1">Fecha del evento</label>
-                  <input
-                    type="date"
-                    required
-                    value={amendDate}
-                    onChange={(e) => setAmendDate(e.target.value)}
-                    className={`${festivaInputClass} text-xs`}
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-[#1F1112] mb-1">Horario</label>
-                  <input
-                    type="time"
-                    value={amendTime}
-                    onChange={(e) => setAmendTime(e.target.value)}
-                    className={`${festivaInputClass} text-xs`}
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-[#1F1112] mb-1">Ubicación</label>
-                  <input
-                    type="text"
-                    required
-                    maxLength={200}
-                    value={amendLocation}
-                    onChange={(e) => setAmendLocation(e.target.value)}
-                    className={`${festivaInputClass} text-xs`}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-[#1F1112] mb-1">Precio total (MXN)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    required
-                    value={amendTotal}
-                    onChange={(e) => setAmendTotal(Number(e.target.value))}
-                    className={`${festivaInputClass} font-mono text-xs tabular-nums`}
-                  />
-                </div>
-                <div>
-                  <label className="block font-bold text-[#1F1112] mb-1">Anticipo (MXN)</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    required
-                    value={amendDeposit}
-                    onChange={(e) => setAmendDeposit(Number(e.target.value))}
-                    className={`${festivaInputClass} font-mono text-xs tabular-nums`}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block font-bold text-[#1F1112] mb-1">Descripción del servicio</label>
-                <textarea
-                  rows={3}
-                  required
-                  maxLength={2500}
-                  value={amendDesc}
-                  onChange={(e) => setAmendDesc(e.target.value)}
-                  className={`${festivaTextareaClass} text-xs`}
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-[#1F1112] mb-1">Obligaciones y condiciones</label>
-                <textarea
-                  rows={3}
-                  required
-                  maxLength={4000}
-                  value={amendTerms}
-                  onChange={(e) => setAmendTerms(e.target.value)}
-                  className={`${festivaTextareaClass} text-xs`}
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-[#1F1112] mb-1">Política de cancelación aplicable</label>
-                <textarea
-                  rows={3}
-                  required
-                  maxLength={2500}
-                  value={amendPolicy}
-                  onChange={(e) => setAmendPolicy(e.target.value)}
-                  className={`${festivaTextareaClass} text-xs`}
-                />
-              </div>
-
-              <div>
-                <label className="block font-bold text-[#1F1112] mb-1">Referencia firma avanzada / e.firma (opcional)</label>
-                <input
-                  type="text"
-                  maxLength={200}
-                  value={amendAdvSig}
-                  onChange={(e) => setAmendAdvSig(e.target.value)}
-                  className={`${festivaInputClass} text-xs`}
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <FestivaButton
-                  type="button"
-                  variant="ghost"
-                  onClick={() => setShowAmendModal(false)}
-                >
-                  Cancelar
-                </FestivaButton>
-                <FestivaButton
-                  type="submit"
-                  variant="primary"
-                  disabled={submittingAmend}
-                >
-                  {submittingAmend ? 'Emitiendo versión...' : `Emitir versión v${selectedContract.currentVersion + 1}`}
-                </FestivaButton>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* CANCELLATION & 10% SPLIT MODEL MODAL */}
-      {showCancelModal && selectedContract && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-3xl border border-[#E5D7D3] bg-white p-6 shadow-2xl space-y-4">
-            <div className="flex items-start justify-between gap-3 border-b border-[#E5D7D3] pb-3">
-              <div>
-                <h2 className="font-display text-xl font-extrabold text-[#1F1112]">Cancelar contrato {selectedContract.folio}</h2>
-                <p className="mt-1 text-xs text-[#6E5A58]">
-                  Se aplicará la política activa aceptada con comisión FESTIVA del {(FESTIVA_COMMISSION_RATE * 100).toFixed(0)}% y registro dividido.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCancelModal(false)}
-                className="text-xs font-bold text-[#6E5A58] hover:text-[#1F1112]"
-              >
-                Cerrar
-              </button>
-            </div>
-
-            <form onSubmit={handleConfirmCancel} className="space-y-3.5 text-xs">
-              <div>
-                <label className="block font-bold text-[#1F1112] mb-1">Monto cubierto / pagado base (MXN)</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={selectedContract.totalAmount}
-                  step="0.01"
-                  value={cancelCoveredAmount}
-                  onChange={(e) => setCancelCoveredAmount(Number(e.target.value))}
-                  className={`${festivaInputClass} font-mono text-xs tabular-nums`}
-                />
-              </div>
-
-              <label className="flex items-center gap-2.5 rounded-xl border border-[#E5D7D3] bg-[#FAF7F5] p-3 cursor-pointer text-[#1F1112]">
-                <input
-                  type="checkbox"
-                  checked={cancelForceMajeure}
-                  onChange={(e) => setCancelForceMajeure(e.target.checked)}
-                  className="h-4 w-4 accent-[#C81E2B]"
-                />
-                <span>Cancelación por mutuo acuerdo o fuerza mayor acreditada</span>
-              </label>
-
-              <div>
-                <label className="block font-bold text-[#1F1112] mb-1">Motivo de cancelación *</label>
-                <textarea
-                  rows={2}
-                  required
-                  minLength={4}
-                  maxLength={500}
-                  value={cancelReason}
-                  onChange={(e) => setCancelReason(e.target.value)}
-                  placeholder="Describe el motivo de la cancelación..."
-                  className={`${festivaTextareaClass} text-xs`}
-                />
-              </div>
-
-              <div className="rounded-2xl border border-[#E5D7D3] bg-[#FAF7F5] p-4 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-[#1F1112]">Cálculo dividido en tiempo real</span>
-                  {calculatingSplit && <RefreshCw className="h-3.5 w-3.5 animate-spin text-[#C81E2B]" />}
-                </div>
-                {cancelPreview && (
-                  <>
-                    <p className="text-[11px] text-[#6E5A58]">{cancelPreview.splitPolicyTier}</p>
-                    <div className="grid grid-cols-3 gap-2 pt-1">
-                      <div className="rounded-xl bg-white p-2 border border-[#E5D7D3]">
-                        <p className="text-[10px] text-[#6E5A58]">Cliente</p>
-                        <p className="font-mono font-bold text-[#1F1112]">{formatMoneyMXN(cancelPreview.splitClientRefund)}</p>
-                      </div>
-                      <div className="rounded-xl bg-white p-2 border border-[#E5D7D3]">
-                        <p className="text-[10px] text-[#6E5A58]">Proveedor</p>
-                        <p className="font-mono font-bold text-[#1F1112]">{formatMoneyMXN(cancelPreview.splitProviderPayout)}</p>
-                      </div>
-                      <div className="rounded-xl bg-white p-2 border border-[#E5D7D3]">
-                        <p className="text-[10px] text-[#6E5A58]">FESTIVA ({(FESTIVA_COMMISSION_RATE * 100).toFixed(0)}%)</p>
-                        <p className="font-mono font-bold text-[#C81E2B]">{formatMoneyMXN(cancelPreview.splitPlatformFee)}</p>
-                      </div>
-                    </div>
-                  </>
-                )}
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <FestivaButton
-                  type="button"
-                  variant="ghost"
-                  onClick={() => setShowCancelModal(false)}
-                >
-                  Volver
-                </FestivaButton>
-                <button
-                  type="submit"
-                  disabled={submittingCancel}
-                  className="min-h-[42px] rounded-2xl bg-red-700 px-5 font-bold text-white hover:bg-red-800 disabled:opacity-60 transition-colors"
-                >
-                  {submittingCancel ? 'Cancelando...' : 'Confirmar cancelación'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* DISPUTE MODAL */}
-      {showDisputeModal && selectedContract && user && userPartyRole && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-3xl border border-[#E5D7D3] bg-white p-6 shadow-2xl space-y-4">
-            <h2 className="font-display text-lg font-extrabold text-[#1F1112]">Reportar disputa en contrato</h2>
-            <p className="text-xs text-[#6E5A58]">
-              El contrato {selectedContract.folio} pasará a estado <strong>En disputa</strong> para su revisión y constancia en auditoría.
-            </p>
-            <textarea
-              rows={3}
-              required
-              minLength={4}
-              maxLength={500}
-              value={disputeReason}
-              onChange={(e) => setDisputeReason(e.target.value)}
-              placeholder="Describe el desacuerdo o incumplimiento..."
-              className={`${festivaTextareaClass} text-xs`}
-            />
-            <div className="flex justify-end gap-2">
-              <FestivaButton
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => setShowDisputeModal(false)}
-              >
-                Cancelar
-              </FestivaButton>
-              <button
-                type="button"
-                disabled={disputeReason.trim().length < 4}
-                onClick={async () => {
-                  await updateContractLifecycleState({
-                    contract: selectedContract,
-                    nextStatus: 'disputed',
-                    disputeReason,
-                    actorUid: user.uid,
-                    actorName: actorDisplayName,
-                    actorRole: userPartyRole,
-                  });
-                  setShowDisputeModal(false);
-                  setNotice('Contrato marcado en disputa.');
-                }}
-                className="min-h-[38px] rounded-xl bg-orange-700 px-4 text-xs font-bold text-white hover:bg-orange-800 disabled:opacity-50 transition-colors"
-              >
-                Registrar disputa
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DisputeContractModal
+        isOpen={showDisputeModal}
+        contract={selectedContract}
+        userPartyRole={userPartyRole}
+        disputeReason={disputeReason}
+        lifecycleBusy={lifecycleBusy}
+        onChangeReason={setDisputeReason}
+        onClose={() => setShowDisputeModal(false)}
+        onConfirmDispute={async () => {
+          if (!selectedContract || !user || !userPartyRole) return;
+          setLifecycleBusy(true);
+          setErrorMsg(null);
+          try {
+            await updateContractLifecycleState({
+              contract: selectedContract,
+              nextStatus: 'disputed',
+              disputeReason,
+              actorUid: user.uid,
+              actorName: actorDisplayName,
+              actorRole: userPartyRole,
+            });
+            setShowDisputeModal(false);
+            setNotice('Contrato marcado en disputa.');
+          } catch (err) {
+            setErrorMsg(err instanceof Error ? err.message : 'No se pudo registrar la disputa.');
+          } finally {
+            setLifecycleBusy(false);
+          }
+        }}
+      />
     </div>
   );
 };

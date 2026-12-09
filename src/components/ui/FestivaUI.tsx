@@ -1,5 +1,5 @@
 import React from 'react';
-import { AppleMiniPair } from './AppleIllustrations';
+import { FestivaMarkSVG } from './FestivaLogo';
 
 export const FESTIVA_COLORS = {
   black: '#1F1112',
@@ -76,17 +76,15 @@ export const FestivaHighlightSection: React.FC<FestivaHighlightSectionProps> = (
     <section
       className={`relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#A61722] via-[#88111A] to-[#560A10] text-white shadow-[0_16px_34px_rgba(126,15,24,0.22)] ${className}`}
     >
-      {/* Green leaf crown strip right at the top */}
       <div className="h-2 w-full festiva-leaf-ribbon" aria-hidden="true" />
 
       <div className="relative p-6 sm:p-7">
-        {/* Drawn apples ornament on desktop */}
-        <div className="pointer-events-none hidden sm:block absolute right-5 bottom-4 opacity-95">
-          <AppleMiniPair className="h-14 w-20 drop-shadow-md" />
+        <div className="pointer-events-none hidden sm:flex absolute right-6 bottom-5 opacity-20">
+          <FestivaMarkSVG className="h-20 w-20" />
         </div>
 
         {(kicker || rightBadge) && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pr-16 sm:pr-24">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             {kicker && (
               <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#C8E6C9]">
                 {kicker}
@@ -95,11 +93,11 @@ export const FestivaHighlightSection: React.FC<FestivaHighlightSectionProps> = (
             {rightBadge}
           </div>
         )}
-        <h2 className="mt-1.5 font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white leading-[1.14] pr-0 sm:pr-24">
+        <h2 className="mt-1.5 font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-white leading-[1.14] max-w-2xl">
           {title}
         </h2>
         {subtitle && (
-          <p className="mt-2 text-xs sm:text-sm text-[#FDE8EA] leading-relaxed max-w-2xl sm:pr-20">
+          <p className="mt-2 text-xs sm:text-sm text-[#FDE8EA] leading-relaxed max-w-2xl">
             {subtitle}
           </p>
         )}

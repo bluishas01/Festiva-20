@@ -39,18 +39,20 @@ import {
   type ProviderProfile,
   type Quote,
 } from '../types/festiva';
-import { AppleMiniPair } from './AppleIllustrations';
+import { FestivaMarkSVG } from './ui/FestivaLogo';
 import {
   FestivaButton,
   FestivaCard,
   FestivaHighlightSection,
   FestivaStatCard,
-} from './FestivaUI';
-import { EmptyState, ErrorBanner, LoadingSkeleton } from './UIStates';
+} from './ui/FestivaUI';
+import { EmptyState, ErrorBanner, LoadingSkeleton } from './ui/UIStates';
 
 interface DashboardHomeProps {
   userName?: string;
   accountType?: AccountType;
+  activeRoleView?: 'organizer' | 'provider';
+  onChangeRoleView?: (role: 'organizer' | 'provider') => void;
   events: FestivaEvent[];
   quotes: Quote[];
   providerQuotesCount?: number;
@@ -61,7 +63,6 @@ interface DashboardHomeProps {
   notifications: AppNotification[];
   isLoading?: boolean;
   errorMessage?: string | null;
-  isDemoSession?: boolean;
   onRetry?: () => void;
   onDismissError?: () => void;
   onCreateEvent: (defaultCategory?: string) => void;
@@ -110,6 +111,8 @@ const EVENT_CATEGORY_ICONS: Record<string, React.ComponentType<{ className?: str
 
 export const DashboardHome: React.FC<DashboardHomeProps> = ({
   accountType = 'client',
+  activeRoleView,
+  onChangeRoleView,
   events,
   quotes,
   providerQuotesCount = 0,
@@ -128,7 +131,7 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
   onMarkNotificationRead,
 }) => {
   const [roleIntent, setRoleIntent] = useState<'client' | 'provider'>(
-    accountType === 'provider' ? 'provider' : 'client'
+    activeRoleView === 'provider' || accountType === 'provider' ? 'provider' : 'client'
   );
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -137,8 +140,10 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
       setRoleIntent('provider');
     } else if (accountType === 'client') {
       setRoleIntent('client');
+    } else if (activeRoleView) {
+      setRoleIntent(activeRoleView === 'provider' ? 'provider' : 'client');
     }
-  }, [accountType]);
+  }, [accountType, activeRoleView]);
 
   if (isLoading) {
     return <LoadingSkeleton variant="dashboard" label="Preparando el resumen de tus planes..." />;
@@ -274,7 +279,10 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
             <div className="grid grid-cols-2 rounded-2xl bg-[#F2EAE7] p-1">
               <button
                 type="button"
-                onClick={() => setRoleIntent('client')}
+                onClick={() => {
+                  setRoleIntent('client');
+                  onChangeRoleView?.('organizer');
+                }}
                 className={`min-h-[42px] rounded-xl text-xs sm:text-sm font-bold transition-all ${
                   roleIntent === 'client'
                     ? 'bg-[#2E7D32] text-white shadow-xs'
@@ -285,7 +293,10 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setRoleIntent('provider')}
+                onClick={() => {
+                  setRoleIntent('provider');
+                  onChangeRoleView?.('provider');
+                }}
                 className={`min-h-[42px] rounded-xl text-xs sm:text-sm font-bold transition-all ${
                   roleIntent === 'provider'
                     ? 'bg-[#2E7D32] text-white shadow-xs'
@@ -297,7 +308,7 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
             </div>
           )}
 
-          {/* Red Apple Hero Card with Green Leaf Top */}
+          {/* Highlight Hero Card */}
           <FestivaHighlightSection
             kicker={!showProviderView ? 'TODO PARA TU FIESTA' : 'MODO PROVEEDOR'}
             title={
@@ -493,7 +504,7 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
               <h3 className="text-sm font-bold text-[#1F1112]">
                 {showProviderView ? 'Accesos de proveedor' : 'Herramientas de tu evento'}
               </h3>
-              <AppleMiniPair className="h-8 w-11 shrink-0" />
+              <FestivaMarkSVG className="h-8 w-8 shrink-0" />
             </div>
             {(showProviderView
               ? [
@@ -626,7 +637,7 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
               <p className="text-xs text-[#6E5A58]">Elige un tipo de fiesta para empezar en segundos</p>
             </div>
             <div className="flex items-center gap-2.5 shrink-0">
-              <AppleMiniPair className="h-8 w-11 hidden sm:block" />
+              <FestivaMarkSVG className="h-8 w-8 hidden sm:block" />
               <span className="font-mono text-xs font-semibold text-[#6E5A58] tabular-nums">{EVENT_CATEGORIES.length} tipos</span>
             </div>
           </div>

@@ -3,13 +3,10 @@ import {
   Search,
   Star,
   Store,
-  Phone,
-  Mail,
   Flag,
   ChevronLeft,
   ChevronRight,
   Check,
-  CheckCircle2,
   Calendar,
   MapPin,
   Package,
@@ -17,18 +14,16 @@ import {
   SlidersHorizontal,
   BadgeCheck,
   MessageCircle,
-  FileText,
   ShieldCheck,
   RotateCcw,
-  Briefcase,
-  FileCheck2,
-  Plus,
+  Phone,
 } from 'lucide-react';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { db } from '../lib/firebase';
 import { generateContractFromQuote } from '../lib/contractService';
 import {
   collection,
   doc,
+  limit,
   onSnapshot,
   query,
   setDoc,
@@ -47,12 +42,13 @@ import {
   type MarketplaceSortOption,
 } from '../lib/marketplaceService';
 import {
-  DEMO_PROVIDERS,
   EVENT_CATEGORIES,
   formatDateEs,
   formatMXN,
   getCategoryName,
   mergeMarketplaceCategories,
+  type ContractRecord,
+  type ContractVersion,
   type FestivaEvent,
   type MarketplaceCategory,
   type ProviderListing,
@@ -60,17 +56,17 @@ import {
   type ProviderProfile,
   type ProviderReview,
 } from '../types/festiva';
-import { FestivaMonogram } from './FestivaLogo';
-import { AppleDrawing, AppleMiniPair } from './AppleIllustrations';
+import { FestivaMarkSVG, FestivaMonogram } from './ui/FestivaLogo';
 import {
   FestivaButton,
   FestivaCard,
   FestivaStatusBadge,
   festivaInputClass,
   festivaSelectClass,
-  festivaTextareaClass,
-} from './FestivaUI';
-import { EmptyState, ErrorBanner, LoadingSkeleton } from './UIStates';
+} from './ui/FestivaUI';
+import { EmptyState, ErrorBanner, LoadingSkeleton } from './ui/UIStates';
+import { ListingCard } from './marketplace/ListingCard';
+import { MarketplaceQuoteBox } from './marketplace/MarketplaceQuoteBox';
 
 interface MarketplaceViewProps {
   providers: ProviderProfile[];
@@ -80,7 +76,12 @@ interface MarketplaceViewProps {
   initialCategorySlug?: string;
   onOpenAuth: () => void;
   onQuoteCreated: () => void;
-  onOpenContracts?: (contractId?: string) => void;
+  onOpenContracts?: (
+    contractId?: string,
+    initialContract?: ContractRecord | null,
+    initialVersion?: ContractVersion | null,
+    noticeMessage?: string | null
+  ) => void;
   onEventCreated?: (eventId: string) => void;
 }
 
@@ -168,11 +169,13 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
   const [reviewRating, setReviewRating] = useState(5);
   const [reviewComment, setReviewComment] = useState('');
   const [sendingReview, setSendingReview] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
 
   // Report state
   const [showReportForm, setShowReportForm] = useState(false);
   const [reportReason, setReportReason] = useState('');
   const [reportFeedback, setReportFeedback] = useState<string | null>(null);
+  const [reportError, setReportError] = useState<string | null>(null);
 
   useEffect(() => {
     setSearchTerm(initialSearchTerm);
@@ -400,7 +403,8 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     const unsubReviews = onSnapshot(
       query(
         collection(db, 'providers', activeProvider.id, 'reviews'),
-        where('moderationStatus', '==', 'visible')
+        where('moderationStatus', '==', 'visible'),
+        limit(50)
       ),
       (snap) => {
         setReviews(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ProviderReview, 'id'>) })));
@@ -411,7 +415,8 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     const unsubPhotos = onSnapshot(
       query(
         collection(db, 'providers', activeProvider.id, 'photos'),
-        where('moderationStatus', '==', 'visible')
+        where('moderationStatus', '==', 'visible'),
+        limit(50)
       ),
       (snap) => {
         setLegacyPhotos(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<ProviderPhoto, 'id'>) })));
@@ -444,6 +449,8 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     setLightboxOpen(false);
     setQuoteFeedback(null);
     setHiredContractInfo(null);
+    setReviewError(null);
+    setReportError(null);
     setQuotePackage(item.title);
     const selectedEv = events.find((e) => e.id === quoteEventId) || events[0];
     setPreferredDate(selectedEv?.date || '');
@@ -457,6 +464,8 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     setQuoteFeedback(null);
     setHiredContractInfo(null);
     setReportFeedback(null);
+    setReviewError(null);
+    setReportError(null);
     setShowReportForm(false);
     setQuotePackage(prefillPackage || prov.packages?.[0]?.name || '');
     const selectedEv = events.find((e) => e.id === quoteEventId) || events[0];
@@ -492,8 +501,8 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
       setPreferredDate(quickEvDate);
       setQuickEvName('');
       onEventCreated?.(eventId);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `events/${eventId}`);
+    } catch {
+      setQuoteFeedback('No pudimos crear tu evento rápido. Revisa tu conexión e intenta de nuevo.');
     } finally {
       setCreatingQuickEv(false);
     }
@@ -619,30 +628,37 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
         });
 
         // 4. Generate contract with terms and conditions
-        let contractRes: { contractId: string; folio: string } | null = null;
+        let contractRes: {
+          contractId: string;
+          folio: string;
+          contract: ContractRecord;
+          version?: ContractVersion;
+        } | null = null;
+        let contractErrMsg = '';
+        const matchedProvider = realApprovedMap.get(providerId) || null;
+        const hiredQuote = {
+          id: quoteId,
+          eventId: ev.id,
+          eventName: ev.name,
+          eventDate: chosenDate,
+          eventLocation: ev.location || 'Por confirmar',
+          estimatedGuests: ev.estimatedGuests,
+          clientId: user.uid,
+          clientName,
+          providerId,
+          providerOwnerId,
+          providerName,
+          serviceCategory,
+          requestedPackage: cleanPackage,
+          requestNotes: cleanNotes,
+          proposedAmount: Number(directAmount),
+          depositRequired: suggestedDeposit,
+          proposalDetails: String(quotePayload.proposalDetails || ''),
+          status: 'hired' as const,
+        };
         try {
-          const matchedProvider = realApprovedMap.get(providerId) || null;
           contractRes = await generateContractFromQuote({
-            quote: {
-              id: quoteId,
-              eventId: ev.id,
-              eventName: ev.name,
-              eventDate: chosenDate,
-              eventLocation: ev.location,
-              estimatedGuests: ev.estimatedGuests,
-              clientId: user.uid,
-              clientName,
-              providerId,
-              providerOwnerId,
-              providerName,
-              serviceCategory,
-              requestedPackage: cleanPackage,
-              requestNotes: cleanNotes,
-              proposedAmount: Number(directAmount),
-              depositRequired: suggestedDeposit,
-              proposalDetails: String(quotePayload.proposalDetails || ''),
-              status: 'hired',
-            },
+            quote: hiredQuote,
             actorUid: user.uid,
             actorName: clientName,
             actorRole: 'client',
@@ -652,19 +668,30 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
             providerRecord: matchedProvider,
             initialStatus: 'pending_provider',
           });
-        } catch {
+        } catch (contractErr) {
           contractRes = null;
+          contractErrMsg =
+            contractErr instanceof Error
+              ? contractErr.message
+              : 'No se pudo generar automáticamente el contrato digital.';
         }
 
         setQuoteNotes('');
         if (contractRes) {
+          const hireNotice = `¡Contratación confirmada con ${providerName}! Registramos el gasto en "${ev.name}" y generamos el contrato ${contractRes.folio} con sus términos y condiciones.`;
           setHiredContractInfo({ contractId: contractRes.contractId, folio: contractRes.folio });
-          setQuoteFeedback(
-            `¡Contratación confirmada con ${providerName}! Ya registramos el gasto en "${ev.name}" y generamos el contrato ${contractRes.folio} con sus términos y condiciones.`
-          );
+          setQuoteFeedback(hireNotice);
+          if (onOpenContracts) {
+            onOpenContracts(
+              contractRes.contractId,
+              contractRes.contract,
+              contractRes.version || null,
+              hireNotice
+            );
+          }
         } else {
           setQuoteFeedback(
-            `¡Contratación confirmada con ${providerName}! Ya registramos el gasto en "${ev.name}" y puedes ver el seguimiento en Cotizaciones.`
+            `¡Contratación confirmada con ${providerName} y gasto registrado en "${ev.name}"! ${contractErrMsg ? `Detalle del contrato: ${contractErrMsg}.` : ''} Puedes generarlo desde Cotizaciones o Contratos.`
           );
         }
       } else {
@@ -685,8 +712,8 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
           `¡Solicitud enviada a ${providerName}! Recibirás una notificación aquí cuando responda con su precio.`
         );
       }
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `quotes/${quoteId}`);
+    } catch {
+      setQuoteFeedback('No pudimos enviar la solicitud o contratación. Intenta de nuevo en unos segundos.');
     } finally {
       setSendingQuote(false);
     }
@@ -696,6 +723,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     e.preventDefault();
     if (!user || !activeProvider || activeProvider.isDemo || reviewComment.trim().length < 3) return;
     setSendingReview(true);
+    setReviewError(null);
     const reviewId = `rev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     try {
       await setDoc(doc(db, 'providers', activeProvider.id, 'reviews', reviewId), {
@@ -708,8 +736,8 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
         createdAt: serverTimestamp(),
       });
       setReviewComment('');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `providers/${activeProvider.id}/reviews/${reviewId}`);
+    } catch {
+      setReviewError('No pudimos publicar tu reseña. Revisa tu conexión e intenta de nuevo.');
     } finally {
       setSendingReview(false);
     }
@@ -718,6 +746,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
   async function handleSubmitReport(e: React.FormEvent) {
     e.preventDefault();
     if (!user || !activeProvider || reportReason.trim().length < 4) return;
+    setReportError(null);
     const reportId = `rep_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     try {
       await setDoc(doc(db, 'reports', reportId), {
@@ -732,8 +761,8 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
       setReportReason('');
       setShowReportForm(false);
       setReportFeedback('Gracias, ya recibimos tu reporte y lo vamos a revisar.');
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `reports/${reportId}`);
+    } catch {
+      setReportError('No pudimos enviar el reporte. Intenta nuevamente.');
     }
   }
 
@@ -957,7 +986,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
               <div className="flex flex-wrap gap-2 text-xs text-[#6E5A58]">
                 {linkedProvider?.contactPhone && (
                   <a
-                    href={`tel:${linkedProvider.contactPhone}`}
+                    href={`tel:${linkedProvider.contactPhone.replace(/[^0-9+\-\s()]/g, '')}`}
                     className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#E5D7D3] bg-[#FAF7F5] px-3 font-semibold text-[#1F1112] hover:border-[#1F1112]"
                   >
                     <Phone className="h-3.5 w-3.5 text-[#C81E2B]" />
@@ -994,10 +1023,44 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
             </FestivaCard>
 
             {/* Connected Quote & Fast Hiring Form */}
-            <form
-              ref={quoteFormSectionRef}
-              onSubmit={(e) => {
-                e.preventDefault();
+            <MarketplaceQuoteBox
+              formRef={quoteFormSectionRef}
+              isAuthenticated={Boolean(user)}
+              businessName={activeListing.providerName}
+              events={events}
+              quoteEventId={quoteEventId}
+              onChangeQuoteEventId={(id, date) => {
+                setQuoteEventId(id);
+                if (date) setPreferredDate(date);
+              }}
+              preferredDate={preferredDate}
+              onChangePreferredDate={setPreferredDate}
+              quotePackage={quotePackage}
+              onChangeQuotePackage={setQuotePackage}
+              quoteNotes={quoteNotes}
+              onChangeQuoteNotes={setQuoteNotes}
+              directHirePrice={
+                activeListing.price > 0 && activeListing.pricingType !== 'custom_quote'
+                  ? activeListing.price
+                  : 0
+              }
+              sendingQuote={sendingQuote}
+              quoteFeedback={quoteFeedback}
+              hiredContractInfo={hiredContractInfo}
+              quickEvName={quickEvName}
+              onChangeQuickEvName={setQuickEvName}
+              quickEvCategory={quickEvCategory}
+              onChangeQuickEvCategory={setQuickEvCategory}
+              quickEvDate={quickEvDate}
+              onChangeQuickEvDate={setQuickEvDate}
+              quickEvLocation={quickEvLocation}
+              onChangeQuickEvLocation={setQuickEvLocation}
+              quickEvGuests={quickEvGuests}
+              onChangeQuickEvGuests={setQuickEvGuests}
+              creatingQuickEv={creatingQuickEv}
+              onQuickCreateEvent={handleQuickCreateEvent}
+              onOpenAuth={onOpenAuth}
+              onRequestQuote={() =>
                 submitQuoteRequest({
                   providerId: activeListing.providerId,
                   providerOwnerId: activeListing.ownerId,
@@ -1006,232 +1069,29 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                   packageLabel: quotePackage || activeListing.title,
                   isDemoProvider: false,
                   mode: 'quote',
-                });
-              }}
-              className="festiva-card rounded-3xl p-5 space-y-4"
-            >
-              <div>
-                <h2 className="font-display text-base font-bold text-[#1F1112]">
-                  Contratación rápida o cotización
-                </h2>
-                <p className="mt-0.5 text-xs text-[#6E5A58]">
-                  Contrata directo en 1 clic con contrato automático o pide precio personalizado. Ambas partes reciben notificaciones y seguimiento continuo.
-                </p>
-              </div>
-
-              {!user ? (
-                <div className="space-y-3">
-                  <p className="text-xs text-[#6E5A58]">
-                    Inicia sesión o crea tu cuenta gratis para contratar o pedir precio a {activeListing.providerName}.
-                  </p>
-                  <FestivaButton variant="primary" size="md" className="w-full" onClick={onOpenAuth}>
-                    <span>Entrar para contratar</span>
-                  </FestivaButton>
-                </div>
-              ) : events.length === 0 ? (
-                <div className="rounded-2xl border border-[#E5D7D3] bg-[#FAF7F5] p-3.5 space-y-2.5">
-                  <p className="text-xs font-bold text-[#1F1112]">
-                    Paso 1 rápido: indica los datos de tu evento para contratar
-                  </p>
-                  <input
-                    type="text"
-                    value={quickEvName}
-                    onChange={(e) => setQuickEvName(e.target.value)}
-                    placeholder="Ej. Boda de Ana y Luis / XV de Sofía"
-                    maxLength={140}
-                    className={festivaInputClass}
-                  />
-                  <div className="grid grid-cols-2 gap-2">
-                    <select
-                      value={quickEvCategory}
-                      onChange={(e) => setQuickEvCategory(e.target.value)}
-                      className={festivaSelectClass}
-                    >
-                      {EVENT_CATEGORIES.map((c) => (
-                        <option key={c} value={c}>{c}</option>
-                      ))}
-                    </select>
-                    <input
-                      type="date"
-                      value={quickEvDate}
-                      onChange={(e) => setQuickEvDate(e.target.value)}
-                      className={festivaInputClass}
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={quickEvLocation}
-                      onChange={(e) => setQuickEvLocation(e.target.value)}
-                      placeholder="Lugar en Acámbaro"
-                      maxLength={180}
-                      className={festivaInputClass}
-                    />
-                    <input
-                      type="number"
-                      min={1}
-                      max={50000}
-                      value={quickEvGuests}
-                      onChange={(e) => setQuickEvGuests(Number(e.target.value))}
-                      placeholder="Invitados"
-                      className={festivaInputClass}
-                    />
-                  </div>
-                  <FestivaButton
-                    type="button"
-                    variant="leaf"
-                    size="md"
-                    className="w-full"
-                    disabled={creatingQuickEv || !quickEvName.trim() || !quickEvDate}
-                    onClick={handleQuickCreateEvent}
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>{creatingQuickEv ? 'Guardando evento...' : 'Crear evento y continuar'}</span>
-                  </FestivaButton>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-bold text-[#1F1112] mb-1">Tu fiesta</label>
-                    <select
-                      value={quoteEventId}
-                      onChange={(e) => {
-                        setQuoteEventId(e.target.value);
-                        const ev = events.find((item) => item.id === e.target.value);
-                        if (ev?.date) setPreferredDate(ev.date);
-                      }}
-                      className={festivaSelectClass}
-                    >
-                      {events.map((ev) => (
-                        <option key={ev.id} value={ev.id}>
-                          {ev.name} ({formatDateEs(ev.date)})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-[#1F1112] mb-1">Fecha preferida</label>
-                    <input
-                      type="date"
-                      value={preferredDate}
-                      onChange={(e) => setPreferredDate(e.target.value)}
-                      className={festivaInputClass}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-[#1F1112] mb-1">Servicio solicitado</label>
-                    <input
-                      type="text"
-                      maxLength={120}
-                      value={quotePackage}
-                      onChange={(e) => setQuotePackage(e.target.value)}
-                      className={festivaInputClass}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-[#1F1112] mb-1">
-                      Detalles adicionales (invitados, horarios, requerimientos)
-                    </label>
-                    <textarea
-                      rows={2}
-                      maxLength={1000}
-                      value={quoteNotes}
-                      onChange={(e) => setQuoteNotes(e.target.value)}
-                      placeholder="Ej. Montaje a las 15:00 hrs para 160 personas..."
-                      className={festivaTextareaClass}
-                    />
-                  </div>
-
-                  {activeListing.price > 0 && activeListing.pricingType !== 'custom_quote' && (
-                    <div className="rounded-2xl border border-[#B9DFBC] bg-[#EDF7EE]/70 p-3.5 space-y-2.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-[#1B5E20]">Contratación inmediata</span>
-                        <span className="font-mono text-sm font-extrabold text-[#1F1112]">
-                          {formatMXN(activeListing.price)}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#4A3537] leading-snug">
-                        Reserva tu fecha de inmediato, registra el gasto en tu evento y genera automáticamente el contrato con términos y condiciones.
-                      </p>
-                      <FestivaButton
-                        type="button"
-                        variant="primary"
-                        size="lg"
-                        className="w-full"
-                        disabled={sendingQuote}
-                        onClick={() =>
-                          submitQuoteRequest({
-                            providerId: activeListing.providerId,
-                            providerOwnerId: activeListing.ownerId,
-                            providerName: activeListing.providerName,
-                            serviceCategory: getCategoryName(activeListing.category, activeCategories),
-                            packageLabel: quotePackage || activeListing.title,
-                            isDemoProvider: false,
-                            mode: 'direct_hire',
-                            directAmount: activeListing.price,
-                            directDetails: [
-                              activeListing.description,
-                              activeListing.contractConditions ? `Condiciones: ${activeListing.contractConditions}` : '',
-                            ]
-                              .filter(Boolean)
-                              .join('\n'),
-                          })
-                        }
-                      >
-                        <Briefcase className="h-4 w-4" />
-                        <span>
-                          {sendingQuote ? 'Procesando contratación...' : `Contratar ahora · ${formatMXN(activeListing.price)}`}
-                        </span>
-                      </FestivaButton>
-                    </div>
-                  )}
-
-                  <FestivaButton
-                    type="submit"
-                    variant={activeListing.price > 0 && activeListing.pricingType !== 'custom_quote' ? 'secondary' : 'primary'}
-                    size="md"
-                    className="w-full"
-                    disabled={sendingQuote}
-                  >
-                    <FileText className="h-4 w-4" />
-                    <span>{sendingQuote ? 'Enviando...' : 'Solicitar cotización personalizada'}</span>
-                  </FestivaButton>
-                </div>
-              )}
-
-              {quoteFeedback && (
-                <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs text-emerald-900 space-y-2.5">
-                  <div className="flex items-start gap-2">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0 mt-0.5" />
-                    <span>{quoteFeedback}</span>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {hiredContractInfo?.contractId && onOpenContracts && (
-                      <FestivaButton
-                        type="button"
-                        variant="dark"
-                        size="sm"
-                        onClick={() => onOpenContracts(hiredContractInfo.contractId)}
-                      >
-                        <FileCheck2 className="h-3.5 w-3.5 text-[#B9DFBC]" />
-                        <span>Abrir contrato ({hiredContractInfo.folio})</span>
-                      </FestivaButton>
-                    )}
-                    <FestivaButton
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      onClick={onQuoteCreated}
-                    >
-                      <span>Ver seguimiento continuo</span>
-                    </FestivaButton>
-                  </div>
-                </div>
-              )}
-            </form>
+                })
+              }
+              onDirectHire={() =>
+                submitQuoteRequest({
+                  providerId: activeListing.providerId,
+                  providerOwnerId: activeListing.ownerId,
+                  providerName: activeListing.providerName,
+                  serviceCategory: getCategoryName(activeListing.category, activeCategories),
+                  packageLabel: quotePackage || activeListing.title,
+                  isDemoProvider: false,
+                  mode: 'direct_hire',
+                  directAmount: activeListing.price,
+                  directDetails: [
+                    activeListing.description,
+                    activeListing.contractConditions ? `Condiciones: ${activeListing.contractConditions}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join('\n'),
+                })
+              }
+              onOpenContracts={onOpenContracts}
+              onQuoteCreated={onQuoteCreated}
+            />
           </div>
         </div>
 
@@ -1243,37 +1103,13 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {otherProviderListings.map((other) => (
-                <article
+                <ListingCard
                   key={other.id}
-                  onClick={() => openListingDetail(other)}
-                  className="festiva-card-hover cursor-pointer overflow-hidden rounded-2xl bg-white flex flex-col"
-                >
-                  <div className="aspect-[4/3] w-full overflow-hidden bg-[#F2EAE7]">
-                    {other.images?.[0] ? (
-                      <img
-                        src={other.images[0]}
-                        alt={other.title}
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <div className="h-full w-full flex items-center justify-center text-[#6E5A58]">
-                        <Package className="h-7 w-7" />
-                      </div>
-                    )}
-                  </div>
-                  <div className="p-4 flex-1 flex flex-col justify-between gap-2">
-                    <div>
-                      <p className="text-[11px] font-medium text-[#6E5A58] truncate">
-                        <span>{getCategoryName(other.category, activeCategories)}</span>
-                      </p>
-                      <h3 className="mt-0.5 text-sm font-bold text-[#1F1112] line-clamp-1">{other.title}</h3>
-                    </div>
-                    <p className="font-mono text-xs font-extrabold text-[#C81E2B] tabular-nums">
-                      {formatListingPrice(other)}
-                    </p>
-                  </div>
-                </article>
+                  listing={other}
+                  categories={activeCategories}
+                  compact
+                  onSelect={openListingDetail}
+                />
               ))}
             </div>
           </section>
@@ -1338,7 +1174,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
             <ChevronLeft className="h-5 w-5" />
           </button>
           {!activeProvider.coverImage && (
-            <AppleDrawing className="relative z-10 h-28 w-28 drop-shadow-md" />
+            <FestivaMarkSVG className="relative z-10 h-24 w-24 drop-shadow-md" />
           )}
         </div>
 
@@ -1508,216 +1344,77 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
           )}
 
           {/* Direct Contact, Fast Hiring & Quote Form */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              submitQuoteRequest({
-                providerId: activeProvider.id,
-                providerOwnerId: activeProvider.ownerId,
-                providerName: activeProvider.businessName,
-                serviceCategory: getCategoryName(activeProvider.categoryId, activeCategories),
-                packageLabel: quotePackage,
-                isDemoProvider: activeProvider.isDemo,
-                mode: 'quote',
-              });
-            }}
-            className="festiva-card rounded-3xl p-5 sm:p-6 space-y-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="font-display text-base font-bold text-[#1F1112]">
-                Contratar o pedir cotización
-              </h2>
-              <div className="flex flex-wrap items-center gap-3 text-xs text-[#6E5A58]">
-                {activeProvider.contactPhone && (
-                  <span className="inline-flex items-center gap-1">
-                    <Phone className="h-3.5 w-3.5" />
-                    <span>{activeProvider.contactPhone}</span>
-                  </span>
-                )}
-                {activeProvider.contactEmail && (
-                  <span className="inline-flex items-center gap-1">
-                    <Mail className="h-3.5 w-3.5" />
-                    <span>{activeProvider.contactEmail}</span>
-                  </span>
-                )}
-              </div>
-            </div>
-
-            {activeProvider.isDemo ? (
-              <p className="text-xs text-[#6E5A58] leading-relaxed">
-                Este perfil es un <strong className="text-[#1F1112]">ejemplo ilustrativo</strong>. Elige una publicación real en Explorar para solicitar tu cotización.
-              </p>
-            ) : !user ? (
-              <div className="space-y-3">
-                <p className="text-xs text-[#6E5A58]">
-                  Inicia sesión o crea tu cuenta gratis para contratar o solicitar cotización a {activeProvider.businessName}.
-                </p>
-                <FestivaButton variant="primary" size="md" onClick={onOpenAuth}>
-                  <span>Entrar para contratar o cotizar</span>
-                </FestivaButton>
-              </div>
-            ) : events.length === 0 ? (
-              <div className="rounded-2xl border border-[#E5D7D3] bg-[#FAF7F5] p-3.5 space-y-2.5">
-                <p className="text-xs font-bold text-[#1F1112]">
-                  Crea tu fiesta rápidamente para asociar fecha e invitados
-                </p>
-                <input
-                  type="text"
-                  value={quickEvName}
-                  onChange={(e) => setQuickEvName(e.target.value)}
-                  placeholder="Ej. Boda de Ana y Luis / Fiesta de cumpleaños"
-                  maxLength={140}
-                  className={festivaInputClass}
-                />
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={quickEvCategory}
-                    onChange={(e) => setQuickEvCategory(e.target.value)}
-                    className={festivaSelectClass}
-                  >
-                    {EVENT_CATEGORIES.map((c) => (
-                      <option key={c} value={c}>{c}</option>
-                    ))}
-                  </select>
-                  <input
-                    type="date"
-                    value={quickEvDate}
-                    onChange={(e) => setQuickEvDate(e.target.value)}
-                    className={festivaInputClass}
-                  />
-                </div>
-                <FestivaButton
-                  type="button"
-                  variant="leaf"
-                  size="md"
-                  disabled={creatingQuickEv || !quickEvName.trim() || !quickEvDate}
-                  onClick={handleQuickCreateEvent}
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>{creatingQuickEv ? 'Guardando...' : 'Crear fiesta y continuar'}</span>
-                </FestivaButton>
-              </div>
-            ) : (() => {
-              const selectedPkg = (activeProvider.packages || []).find(
-                (p) => p.name === quotePackage
-              );
-              const directPrice = selectedPkg?.price || activeProvider.priceFrom || 0;
-              return (
-                <div className="space-y-3">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold text-[#1F1112] mb-1">Tu fiesta</label>
-                      <select
-                        value={quoteEventId}
-                        onChange={(e) => {
-                          setQuoteEventId(e.target.value);
-                          const ev = events.find((item) => item.id === e.target.value);
-                          if (ev?.date) setPreferredDate(ev.date);
-                        }}
-                        className={festivaSelectClass}
-                      >
-                        {events.map((ev) => (
-                          <option key={ev.id} value={ev.id}>
-                            {ev.name} ({formatDateEs(ev.date)})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-[#1F1112] mb-1">Paquete o servicio</label>
-                      <input
-                        type="text"
-                        maxLength={120}
-                        value={quotePackage}
-                        onChange={(e) => setQuotePackage(e.target.value)}
-                        placeholder="Opcional o personalizado"
-                        className={festivaInputClass}
-                      />
-                    </div>
-                  </div>
-                  <textarea
-                    rows={2}
-                    maxLength={1000}
-                    value={quoteNotes}
-                    onChange={(e) => setQuoteNotes(e.target.value)}
-                    placeholder="Cuéntale horarios, cuántos invitados son y qué necesitas..."
-                    className={festivaTextareaClass}
-                  />
-                  <div className="flex flex-wrap items-center gap-2.5 pt-1">
-                    {directPrice > 0 && (
-                      <FestivaButton
-                        type="button"
-                        variant="primary"
-                        size="md"
-                        disabled={sendingQuote}
-                        onClick={() =>
-                          submitQuoteRequest({
-                            providerId: activeProvider.id,
-                            providerOwnerId: activeProvider.ownerId,
-                            providerName: activeProvider.businessName,
-                            serviceCategory: getCategoryName(activeProvider.categoryId, activeCategories),
-                            packageLabel: selectedPkg?.name || quotePackage || activeProvider.businessName,
-                            isDemoProvider: activeProvider.isDemo,
-                            mode: 'direct_hire',
-                            directAmount: directPrice,
-                            directDetails: selectedPkg
-                              ? `${selectedPkg.description}${selectedPkg.includes ? ` · Incluye: ${selectedPkg.includes}` : ''}`
-                              : activeProvider.description,
-                          })
-                        }
-                      >
-                        <Briefcase className="h-4 w-4" />
-                        <span>
-                          {sendingQuote
-                            ? 'Contratando...'
-                            : `Contratar rápido · ${formatMXN(directPrice)}`}
-                        </span>
-                      </FestivaButton>
-                    )}
-                    <FestivaButton
-                      type="submit"
-                      variant={directPrice > 0 ? 'secondary' : 'primary'}
-                      size="md"
-                      disabled={sendingQuote}
-                    >
-                      <FileText className="h-4 w-4" />
-                      <span>{sendingQuote ? 'Enviando...' : 'Solicitar cotización'}</span>
-                    </FestivaButton>
-                  </div>
-                </div>
-              );
-            })()}
-
-            {quoteFeedback && (
-              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs text-emerald-900 space-y-2.5">
-                <div className="flex items-start gap-2">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0 mt-0.5" />
-                  <span>{quoteFeedback}</span>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {hiredContractInfo?.contractId && onOpenContracts && (
-                    <FestivaButton
-                      type="button"
-                      variant="dark"
-                      size="sm"
-                      onClick={() => onOpenContracts(hiredContractInfo.contractId)}
-                    >
-                      <FileCheck2 className="h-3.5 w-3.5 text-[#B9DFBC]" />
-                      <span>Abrir contrato ({hiredContractInfo.folio})</span>
-                    </FestivaButton>
-                  )}
-                  <FestivaButton
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={onQuoteCreated}
-                  >
-                    <span>Ver seguimiento continuo</span>
-                  </FestivaButton>
-                </div>
-              </div>
-            )}
-          </form>
+          {(() => {
+            const selectedPkg = (activeProvider.packages || []).find((p) => p.name === quotePackage);
+            const directPrice = selectedPkg?.price || activeProvider.priceFrom || 0;
+            return (
+              <MarketplaceQuoteBox
+                isAuthenticated={Boolean(user)}
+                isDemoProvider={activeProvider.isDemo}
+                businessName={activeProvider.businessName}
+                contactPhone={activeProvider.contactPhone}
+                contactEmail={activeProvider.contactEmail}
+                showContactHeader
+                events={events}
+                quoteEventId={quoteEventId}
+                onChangeQuoteEventId={(id, date) => {
+                  setQuoteEventId(id);
+                  if (date) setPreferredDate(date);
+                }}
+                preferredDate={preferredDate}
+                onChangePreferredDate={setPreferredDate}
+                quotePackage={quotePackage}
+                onChangeQuotePackage={setQuotePackage}
+                quoteNotes={quoteNotes}
+                onChangeQuoteNotes={setQuoteNotes}
+                directHirePrice={directPrice}
+                sendingQuote={sendingQuote}
+                quoteFeedback={quoteFeedback}
+                hiredContractInfo={hiredContractInfo}
+                quickEvName={quickEvName}
+                onChangeQuickEvName={setQuickEvName}
+                quickEvCategory={quickEvCategory}
+                onChangeQuickEvCategory={setQuickEvCategory}
+                quickEvDate={quickEvDate}
+                onChangeQuickEvDate={setQuickEvDate}
+                quickEvLocation={quickEvLocation}
+                onChangeQuickEvLocation={setQuickEvLocation}
+                quickEvGuests={quickEvGuests}
+                onChangeQuickEvGuests={setQuickEvGuests}
+                creatingQuickEv={creatingQuickEv}
+                onQuickCreateEvent={handleQuickCreateEvent}
+                onOpenAuth={onOpenAuth}
+                onRequestQuote={() =>
+                  submitQuoteRequest({
+                    providerId: activeProvider.id,
+                    providerOwnerId: activeProvider.ownerId,
+                    providerName: activeProvider.businessName,
+                    serviceCategory: getCategoryName(activeProvider.categoryId, activeCategories),
+                    packageLabel: quotePackage,
+                    isDemoProvider: activeProvider.isDemo,
+                    mode: 'quote',
+                  })
+                }
+                onDirectHire={() =>
+                  submitQuoteRequest({
+                    providerId: activeProvider.id,
+                    providerOwnerId: activeProvider.ownerId,
+                    providerName: activeProvider.businessName,
+                    serviceCategory: getCategoryName(activeProvider.categoryId, activeCategories),
+                    packageLabel: selectedPkg?.name || quotePackage || activeProvider.businessName,
+                    isDemoProvider: activeProvider.isDemo,
+                    mode: 'direct_hire',
+                    directAmount: directPrice,
+                    directDetails: selectedPkg
+                      ? `${selectedPkg.description}${selectedPkg.includes ? ` · Incluye: ${selectedPkg.includes}` : ''}`
+                      : activeProvider.description,
+                  })
+                }
+                onOpenContracts={onOpenContracts}
+                onQuoteCreated={onQuoteCreated}
+              />
+            );
+          })()}
 
           {/* Reviews & Moderation */}
           {!activeProvider.isDemo && (
@@ -1742,6 +1439,14 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
                 <p className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-900">
                   {reportFeedback}
                 </p>
+              )}
+
+              {reportError && (
+                <ErrorBanner
+                  title="No pudimos enviar el reporte"
+                  message={reportError}
+                  onDismiss={() => setReportError(null)}
+                />
               )}
 
               {showReportForm && (
@@ -1784,6 +1489,13 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
               {user && (
                 <form onSubmit={handleSubmitReview} className="rounded-2xl border border-[#E5D7D3] bg-[#FAF7F5]/70 p-4 space-y-2.5">
                   <p className="text-xs font-bold text-[#1F1112]">Cuéntanos tu experiencia</p>
+                  {reviewError && (
+                    <ErrorBanner
+                      title="No pudimos publicar tu reseña"
+                      message={reviewError}
+                      onDismiss={() => setReviewError(null)}
+                    />
+                  )}
                   <div className="flex items-center gap-2">
                     <label className="text-xs text-[#6E5A58]">Calificación:</label>
                     <select
@@ -1852,7 +1564,7 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div className="flex items-center gap-3">
-          <AppleMiniPair className="h-10 w-14 shrink-0" />
+          <FestivaMarkSVG className="h-10 w-10 shrink-0" />
           <div>
             <h1 className="font-display text-3xl font-extrabold text-[#1F1112]">Explorar</h1>
             <p className="mt-0.5 text-xs sm:text-sm text-[#6E5A58] tabular-nums">
@@ -2122,62 +1834,12 @@ export const MarketplaceView: React.FC<MarketplaceViewProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {paginatedListings.map((item) => (
-              <article
+              <ListingCard
                 key={item.id}
-                onClick={() => openListingDetail(item)}
-                className="festiva-card-hover group cursor-pointer overflow-hidden rounded-2xl bg-white flex flex-col"
-              >
-                <div className="aspect-[4/3] w-full overflow-hidden bg-[#F2EAE7]">
-                  {item.images?.[0] ? (
-                    <img
-                      src={item.images[0]}
-                      alt={item.title}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                    />
-                  ) : (
-                    <div className="h-full w-full flex flex-col items-center justify-center gap-1.5 text-[#6E5A58]">
-                      <Package className="h-8 w-8" />
-                      <span className="text-[11px]">Sin fotografía</span>
-                    </div>
-                  )}
-                </div>
-
-                <div className="p-4 flex-1 flex flex-col justify-between gap-3">
-                  <div className="space-y-1.5">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[#6E5A58] truncate">
-                      <span>
-                        {getCategoryName(item.category, activeCategories)}
-                        {item.subcategory ? ` · ${item.subcategory}` : ''}
-                      </span>
-                    </p>
-
-                    <h3 className="text-sm sm:text-base font-extrabold text-[#1F1112] line-clamp-2 leading-snug">
-                      {item.title}
-                    </h3>
-
-                    <p className="font-mono text-sm font-extrabold text-[#C81E2B] tabular-nums">
-                      <span>{formatListingPrice(item)}</span>
-                    </p>
-                  </div>
-
-                  <div className="border-t border-[#FAF7F5] pt-2.5 flex items-center justify-between gap-2 text-xs text-[#6E5A58]">
-                    <div className="min-w-0">
-                      <p className="flex items-center gap-1 font-semibold text-[#1F1112] truncate">
-                        <span className="truncate">{item.providerName}</span>
-                        {item.providerVerified && (
-                          <BadgeCheck className="h-3.5 w-3.5 text-[#C81E2B] shrink-0" />
-                        )}
-                      </p>
-                      <p className="mt-0.5 flex items-center gap-1 text-[11px] truncate">
-                        <MapPin className="h-3 w-3 shrink-0" />
-                        <span>{item.location}</span>
-                      </p>
-                    </div>
-                    <span className="text-xs font-bold text-[#1F1112] shrink-0">Ver →</span>
-                  </div>
-                </div>
-              </article>
+                listing={item}
+                categories={activeCategories}
+                onSelect={openListingDetail}
+              />
             ))}
           </div>
 

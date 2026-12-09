@@ -22,7 +22,7 @@ import {
   ref,
   uploadBytes,
 } from 'firebase/storage';
-import { db, handleFirestoreError, OperationType, storage } from './firebase';
+import { auth, db, handleFirestoreError, OperationType, storage } from './firebase';
 import { prepareListingImageForStorage } from './imageUtils';
 import {
   formatMXN,
@@ -224,6 +224,7 @@ export async function uploadListingImage({
       customMetadata: {
         providerId,
         listingId,
+        ...(auth.currentUser?.uid ? { ownerUid: auth.currentUser.uid } : {}),
       },
     }).then((snap) => getDownloadURL(snap.ref));
 
@@ -537,7 +538,8 @@ export function subscribePublishedListings(
   const q = query(
     collection(db, LISTINGS_COLLECTION),
     where('status', '==', 'published'),
-    where('providerApproved', '==', true)
+    where('providerApproved', '==', true),
+    limit(150)
   );
   return onSnapshot(
     q,
@@ -618,7 +620,11 @@ export function subscribeMyListings(
   onData: (listings: ProviderListing[]) => void,
   onError?: (err: unknown) => void
 ): () => void {
-  const q = query(collection(db, LISTINGS_COLLECTION), where('ownerId', '==', ownerUid));
+  const q = query(
+    collection(db, LISTINGS_COLLECTION),
+    where('ownerId', '==', ownerUid),
+    limit(100)
+  );
   return onSnapshot(
     q,
     (snap) => {
@@ -639,7 +645,7 @@ export function subscribeAllListingsAdmin(
   onError?: () => void
 ): () => void {
   return onSnapshot(
-    collection(db, LISTINGS_COLLECTION),
+    query(collection(db, LISTINGS_COLLECTION), limit(200)),
     (snap) => {
       const list = snap.docs
         .map((d) => ({ id: d.id, ...(d.data() as Omit<ProviderListing, 'id'>) }))

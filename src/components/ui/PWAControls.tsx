@@ -1,7 +1,7 @@
 import React from 'react';
 import { Download, WifiOff } from 'lucide-react';
-import { usePWAInstall } from '../hooks/usePWAInstall';
-import { useOnlineStatus } from '../hooks/useOnlineStatus';
+import { usePWAInstall } from '../../hooks/usePWAInstall';
+import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 
 export const PWAInstallButton: React.FC<{ variant?: 'compact' | 'full' }> = ({ variant = 'compact' }) => {
   const { isInstallable, isInstalled, install } = usePWAInstall();

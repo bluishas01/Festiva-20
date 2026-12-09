@@ -12,6 +12,7 @@
     "lint": "tsc --noEmit",
     "emulators:start": "firebase emulators:start --only firestore,storage,auth",
     "test:policy": "tsx scripts/verifyContractPolicy.ts",
+    "test:payments": "tsx --test scripts/verifyPaymentSecurity.ts",
     "test:rules:unit": "tsx --test firestore.rules.test.ts",
     "test:rules": "firebase emulators:exec --only firestore,storage \"npm run test:rules:unit\"",
     "test:all": "npm run test:policy && npm run test:rules"

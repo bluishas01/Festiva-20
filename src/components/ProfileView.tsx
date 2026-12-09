@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronRight,
   Save,
@@ -17,15 +17,14 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { uploadUserPhoto } from '../lib/marketplaceService';
-import { FestivaMonogram } from './FestivaLogo';
-import { AppleMiniPair } from './AppleIllustrations';
+import { FestivaMarkSVG, FestivaMonogram } from './ui/FestivaLogo';
 import {
   FestivaButton,
   FestivaCard,
   FestivaHighlightSection,
   festivaInputClass,
   festivaSelectClass,
-} from './FestivaUI';
+} from './ui/FestivaUI';
 import type { AccountType, AppNotification } from '../types/festiva';
 
 interface ProfileViewProps {
@@ -53,9 +52,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [switchingProvider, setSwitchingProvider] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [openSection, setOpenSection] = useState<'datos' | 'pagos' | 'notifs' | 'ayuda' | null>(null);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    setDisplayName(profile?.displayName || user?.displayName || '');
+    setPhone(profile?.phone || '');
+    setCity(profile?.city || '');
+    setStateName(profile?.state || '');
+    setAccountType(profile?.accountType || 'client');
+  }, [profile, user]);
 
   const activeRole = profile?.accountType || accountType;
   const isHostOnly = activeRole === 'client';
@@ -102,6 +110,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     e.preventDefault();
     setSaving(true);
     setMessage(null);
+    setSaveError(null);
     try {
       await updateUserProfile({
         displayName,
@@ -111,6 +120,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         accountType,
       });
       setMessage('¡Listo! Guardamos tus cambios.');
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'No pudimos guardar tus cambios.');
     } finally {
       setSaving(false);
     }
@@ -118,8 +129,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   const handleResetPassword = async () => {
     if (!user?.email) return;
-    await sendPasswordReset(user.email);
-    setMessage(`Te mandamos un correo a ${user.email} para cambiar tu contraseña.`);
+    setSaveError(null);
+    setMessage(null);
+    try {
+      await sendPasswordReset(user.email);
+      setMessage(`Te mandamos un correo a ${user.email} para cambiar tu contraseña.`);
+    } catch (err) {
+      setSaveError(
+        err instanceof Error ? err.message : 'No pudimos enviar el correo para cambiar tu contraseña.'
+      );
+    }
   };
 
   const handleSwitchToProvider = async () => {
@@ -139,7 +158,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     <div className="mx-auto max-w-2xl space-y-6">
       <div className="flex items-center justify-between gap-4">
         <h1 className="font-display text-3xl font-extrabold text-[#1F1112]">Perfil</h1>
-        <AppleMiniPair className="h-10 w-14 shrink-0" />
+        <FestivaMarkSVG className="h-9 w-9 shrink-0" />
       </div>
 
       {/* User Header with Custom Photo Upload */}
@@ -208,10 +227,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       </div>
 
-      {photoError && (
+      {(photoError || saveError) && (
         <div className="flex items-center gap-2.5 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs sm:text-sm text-red-900">
           <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
-          <span>{photoError}</span>
+          <span>{photoError || saveError}</span>
         </div>
       )}
 
@@ -465,7 +484,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </FestivaHighlightSection>
       )}
 
-      {/* Centered Apple Red Cerrar sesión link */}
+      {/* Centered Carmín Cerrar sesión link */}
       <div className="pt-1 pb-4 text-center">
         <button
           type="button"
